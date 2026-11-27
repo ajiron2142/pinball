@@ -1,0 +1,1616 @@
+<title>Trailhead Pinball</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&display=swap">
+<style>
+/* Layout: one full-screen pixel canvas (integer-scaled), HTML panels only for title, pause and game over.
+   Deliberately single-theme UI: the game is its own lit scene on a dark cabinet. Table themes only reskin the canvas. */
+:root{
+  --night:#0b1014; --panel:rgba(12,16,18,.92); --woodD:#2c1a12; --wood:#8a5630; --woodL:#c88a50;
+  --cream:#f6ecd2; --moss:#9ad46a; --lamp:#ffd84a; --muted:#c3ccb6;
+  --display:'Pixelify Sans', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+html,body{height:100%;height:100dvh;margin:0;background:var(--night);color:var(--cream);overflow:hidden}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--night);
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+#cv{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+#safe{position:fixed;left:0;top:0;width:0;padding-top:env(safe-area-inset-top,0px);padding-left:env(safe-area-inset-right,0px);pointer-events:none;visibility:hidden}
+.overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:16px;
+  padding-top:calc(env(safe-area-inset-top,0px) + 5vh);padding-bottom:calc(env(safe-area-inset-bottom,0px) + 18px);
+  padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px));
+  font-family:var(--display);touch-action:manipulation;overflow-y:auto;
+  background:linear-gradient(to bottom, rgba(6,8,12,.15) 0%, rgba(6,8,12,0) 35%, rgba(6,8,12,.55) 100%)}
+.overlay.center{justify-content:center;background:rgba(6,8,12,.55)}
+.brand{text-align:center;display:flex;flex-direction:column;gap:6px}
+.eyebrow{font-size:clamp(13px,3.6vw,17px);font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--lamp);text-shadow:2px 2px 0 var(--woodD)}
+.brand h1{margin:0;font-weight:700;font-size:clamp(44px,14vw,92px);line-height:1;letter-spacing:.02em;color:var(--cream);
+  text-shadow:0 4px 0 var(--woodD), 4px 4px 0 var(--woodD), -2px 0 0 var(--woodD), 2px 0 0 var(--woodD), 0 -2px 0 var(--woodD)}
+.brand p{margin:0;font-size:clamp(15px,4.2vw,20px);color:var(--cream);text-shadow:2px 2px 0 var(--woodD)}
+.card{width:100%;max-width:380px;box-sizing:border-box;background:var(--panel);border:3px solid var(--wood);border-radius:4px;
+  box-shadow:inset 0 0 0 2px var(--woodD), 0 4px 0 var(--woodD);padding:16px;display:flex;flex-direction:column;gap:12px}
+.card h2{margin:0;font-size:22px;font-weight:600;color:var(--lamp);text-wrap:balance}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.btn{flex:1 1 auto;font-family:var(--display);font-size:20px;font-weight:600;color:var(--cream);background:var(--wood);border:3px solid var(--woodD);
+  border-radius:4px;min-height:52px;padding:10px 18px;cursor:pointer;box-shadow:inset 0 3px 0 rgba(255,255,255,.18), inset 0 -4px 0 rgba(0,0,0,.28)}
+.btn:active{transform:translateY(2px);box-shadow:inset 0 2px 0 rgba(0,0,0,.25)}
+.btn.alt{background:#24352c}
+.btn:focus-visible,.chip:focus-visible{outline:3px solid var(--lamp);outline-offset:2px}
+.themes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chip{font-family:var(--display);font-size:17px;font-weight:600;color:var(--muted);background:#1a2220;border:3px solid var(--woodD);border-radius:4px;
+  min-height:46px;padding:6px 10px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px}
+.chip .sw{width:14px;height:14px;border:2px solid var(--woodD);flex:none}
+.chip[aria-pressed="true"]{color:var(--cream);background:var(--wood);border-color:var(--lamp)}
+.fsnote,.buzznote{font-size:14px;color:var(--muted);margin:-4px 0 0;text-wrap:pretty}
+.turn{display:none;font-size:15px;color:var(--lamp);margin:0}
+@media (orientation:portrait) and (max-width:599px){ .turn{display:block} }
+/* phone held sideways: brand on the left, card on the right, nothing scrolls the page */
+@media (orientation:landscape) and (max-height:520px){
+  .overlay{flex-direction:row;justify-content:center;align-items:center;gap:24px;padding-top:max(10px, env(safe-area-inset-top,0px));padding-bottom:max(10px, env(safe-area-inset-bottom,0px))}
+  .brand{flex:1 1 0;max-width:300px}
+  .brand h1{font-size:clamp(34px,8vh,52px)}
+  .card{max-height:calc(100dvh - 20px);overflow-y:auto;padding:12px;gap:10px;max-width:360px}
+  .help li.more{display:none}
+  .btn{min-height:44px;font-size:18px;padding:6px 14px}
+  .chip{min-height:40px}
+}
+.label{font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#8f9a88;margin-bottom:-4px}
+.help{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:15px;line-height:1.35;color:var(--muted)}
+.help b{color:var(--cream);font-weight:600}
+.stat{display:flex;justify-content:space-between;font-size:18px;color:var(--muted);font-variant-numeric:tabular-nums}
+.stat span:last-child{color:var(--cream)}
+.keys{font-size:13px;color:#8f9a88}
+[hidden]{display:none!important}
+@media (hover:none){ .keys{display:none} }
+@media (max-height:700px){ .help li.more{display:none} }
+</style>
+
+<div id="stage"><canvas id="cv" aria-label="Pinball table"></canvas></div>
+<div id="safe"></div><div id="safeX" style="position:fixed;left:0;top:0;width:0;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);pointer-events:none;visibility:hidden"></div>
+
+<div class="overlay" id="title">
+  <div class="brand">
+    <div class="eyebrow">Trailhead Pinball</div>
+    <h1 id="themeName">Timberline</h1>
+    <p id="themeTag">Pinball at the edge of the woods</p>
+  </div>
+  <div class="card">
+    <div class="label" id="themeLabel">Table</div>
+    <div class="themes" id="themes" role="group" aria-labelledby="themeLabel"></div>
+    <ul class="help" id="helpList"></ul>
+    <div class="stat"><span>Best on this table</span><span id="bestTitle">0</span></div>
+    <p class="turn">Turn your phone sideways to play.</p>
+    <div class="row"><button class="btn" id="playBtn" type="button">Play</button>
+    <button class="btn alt fsBtn" type="button">Fullscreen</button></div>
+    <p class="fsnote" hidden></p>
+    <div class="keys">Keys: Z and M (or arrows) flip, Space launches, P pauses, T changes table, F goes fullscreen.</div>
+  </div>
+</div>
+
+<div class="overlay center" id="pause" hidden>
+  <div class="card">
+    <h2>Paused</h2>
+    <div class="row"><button class="btn" id="resumeBtn" type="button">Resume</button>
+    <button class="btn alt fsBtn" type="button">Fullscreen</button></div>
+    <p class="fsnote" hidden></p>
+    <div class="row">
+      <button class="btn alt" id="soundBtn" type="button">Sound on</button>
+      <button class="btn alt" id="buzzBtn" type="button">Vibration on</button>
+      <button class="btn alt" id="buzzTest" type="button">Test vibration</button>
+      <button class="btn alt" id="quitBtn" type="button">Quit</button>
+    </div>
+    <p class="buzznote" id="buzzNote" hidden></p>
+  </div>
+</div>
+
+<div class="overlay center" id="over" hidden>
+  <div class="card">
+    <h2 id="overHead">That was your last ball</h2>
+    <div class="stat"><span>Score</span><span id="finalScore">0</span></div>
+    <div class="stat"><span>Best</span><span id="finalBest">0</span></div>
+    <div class="row"><button class="btn" id="againBtn" type="button">Play again</button>
+    <button class="btn alt" id="menuBtn" type="button">Tables</button></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* =========================================================================
+   Trailhead Pinball: one pixel-art pinball table with swappable nature themes.
+   Everything is drawn in code. World units are art pixels; the table is 240 wide,
+   the playfield ~600 tall. A theme supplies palettes (one per time of day), the
+   landscape painter, the bumper sprite, ambient animation, sounds and wording.
+   ========================================================================= */
+
+/* ---------------- utilities ---------------- */
+const $ = s => document.querySelector(s);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const HT = (() => { const r = mulberry32(1337), a = new Float32Array(512 * 512); for (let i = 0; i < a.length; i++) a[i] = r(); return a; })();
+function hash2(x, y) { return HT[((y & 511) << 9) | (x & 511)]; }
+function vnoise(x, y) { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi; const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf); const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
+function fbm(x, y) { return vnoise(x, y) * 0.55 + vnoise(x * 2.1, y * 2.1) * 0.3 + vnoise(x * 4.3, y * 4.3) * 0.15; }
+const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+const dith = (x, y, f) => f * 16 > BAYER[y & 3][x & 3] + 0.5;
+function hex(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t | 0, a[1] + (b[1] - a[1]) * t | 0, a[2] + (b[2] - a[2]) * t | 0]; }
+const css = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+function lsGet(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------------- palettes: one per time of day, per theme ---------------- */
+const FOREST_SRC = [
+  { name: 'SUNRISE', sunLeft: true, sun: [36, 106, 15],
+    sky: ['#3b3f86', '#7a5aa0', '#d8789a', '#ffb08a', '#ffd8a8'], sunC: '#fff2c2', glow: '#ffc896',
+    cloud: '#ffd6c8', cloudS: '#c98aa8', farD: '#6e5a8e', farL: '#b88aa6', farHaze: '#e0a8b0', midD: '#3e3866', midL: '#7e5e8a',
+    snowL: '#fff0ea', snowD: '#c8a8c4', pine0: '#1a2238', pine1: '#2a3e4c', pine2: '#4e6a5e', pineHaze: '#4a4a6e', trunk: '#3a2630',
+    lake: ['#f2b6b0', '#c08aa8', '#7a6aa0', '#4c4a82'], shimmer: '#fff0e0', sand: '#d8b090', sandS: '#a8808a',
+    grass: ['#2a4a3e', '#3e6a48', '#5a8a52', '#82aa62'], path: '#c49a7a', pathS: '#8e6a68',
+    rock: ['#2e2a3e', '#5e5872', '#9890a8'], moss: '#6a8a5a', wood: ['#2c1a1e', '#7a4a3a', '#b87a5a'],
+    flowers: ['#fff0f0', '#ffd070', '#ff86a8', '#b090e0'], lamp: '#ffd86a', lampOff: '#6a5258',
+    rubber: '#2e5a3e', rubberL: '#6aa05a', flip: '#e8d0b0', flipL: '#fff2dc', stumpM: '#c89870', stumpL: '#e8c090', bark: '#5a3a32',
+    ink: '#140f1c', dark: '#120c1c', steel: ['#4a4060', '#9a90b0', '#f0e6f2'], ballRef: '#ffb08a', bird: '#3a2a44', firefly: '#ffe9a0' },
+  { name: 'MIDDAY', sunLeft: false, sun: [156, 28, 9],
+    sky: ['#3d7fe0', '#5a9cf0', '#7ab8f6', '#9fd2f8', '#cdeefa'], sunC: '#fffbe0', glow: '#fff0a0',
+    cloud: '#ffffff', cloudS: '#bcd6f0', farD: '#6a86bc', farL: '#a8c0e6', farHaze: '#bcd8f0', midD: '#3e5e8a', midL: '#7a9cc6',
+    snowL: '#ffffff', snowD: '#c0d2ec', pine0: '#163a32', pine1: '#2a6a44', pine2: '#58a04e', pineHaze: '#4a7a72', trunk: '#5a3a26',
+    lake: ['#9ad8f2', '#5aaee0', '#3a86c4', '#2a62a0'], shimmer: '#ffffff', sand: '#ecd49a', sandS: '#c0a46a',
+    grass: ['#2a6a32', '#46963e', '#68b84a', '#94d460'], path: '#d8b47a', pathS: '#a8844e',
+    rock: ['#3a3c4a', '#767a8a', '#b0b4c0'], moss: '#5aa040', wood: ['#3a2216', '#8a5630', '#c88a50'],
+    flowers: ['#ffffff', '#ffe040', '#ff6a9a', '#a078f0'], lamp: '#ffe040', lampOff: '#6a5a30',
+    rubber: '#2a6a34', rubberL: '#6ac050', flip: '#f0dcb0', flipL: '#fff6e0', stumpM: '#d0a46a', stumpL: '#f0c88a', bark: '#6a4228',
+    ink: '#141a1c', dark: '#0e1a22', steel: ['#4a5260', '#a8b0bc', '#ffffff'], ballRef: '#7ab8f6', bird: '#2a3440', firefly: '#ffffa0' },
+  { name: 'SUNSET', sunLeft: false, sun: [194, 102, 16],
+    sky: ['#26245a', '#5a2e6a', '#b8485a', '#f07a40', '#ffc060'], sunC: '#ffe8a0', glow: '#ffa050',
+    cloud: '#ffb080', cloudS: '#a84a6a', farD: '#5a2e52', farL: '#c0604e', farHaze: '#e0805a', midD: '#2e1e3a', midL: '#7a3446',
+    snowL: '#ffd0a0', snowD: '#b0606a', pine0: '#140e1a', pine1: '#26222a', pine2: '#4a3e30', pineHaze: '#4a2e44', trunk: '#2a1a1a',
+    lake: ['#ffa060', '#c05a5a', '#6a3a62', '#3a2450'], shimmer: '#fff0b0', sand: '#d08a5a', sandS: '#8a5048',
+    grass: ['#22281e', '#3a4428', '#5a6232', '#848a3e'], path: '#b8784e', pathS: '#784640',
+    rock: ['#22182a', '#5a4050', '#94707a'], moss: '#6a6a3a', wood: ['#22120e', '#6e3a24', '#b06a3a'],
+    flowers: ['#ffe0c0', '#ffb040', '#ff6a7a', '#c070c0'], lamp: '#ffc040', lampOff: '#5a3a2a',
+    rubber: '#3a4a2a', rubberL: '#8a9a4a', flip: '#e0b088', flipL: '#ffd8a8', stumpM: '#b8784a', stumpL: '#e0a060', bark: '#4a2a22',
+    ink: '#120a12', dark: '#100812', steel: ['#3a2a3a', '#a07a80', '#ffe8c8'], ballRef: '#f07a40', bird: '#1e1020', firefly: '#ffd080' },
+  { name: 'NIGHTFALL', sunLeft: true, sun: [64, 34, 9], moon: true,
+    sky: ['#050816', '#0a1230', '#141f48', '#1e2e5e', '#2c4274'], sunC: '#f4f0d6', glow: '#2e3c6a',
+    cloud: '#34446c', cloudS: '#1c2848', farD: '#18223e', farL: '#3e5280', farHaze: '#2a3a62', midD: '#0e1428', midL: '#26365e',
+    snowL: '#c8d6f2', snowD: '#6a7ca8', pine0: '#050a12', pine1: '#0c1a22', pine2: '#18342f', pineHaze: '#141e36', trunk: '#0e0c14',
+    lake: ['#3a5288', '#22386a', '#14244c', '#0c1634'], shimmer: '#c8dcff', sand: '#4a4a5a', sandS: '#2e2e40',
+    grass: ['#08160e', '#0f2618', '#173620', '#22482a'], path: '#3a3a48', pathS: '#24242e',
+    rock: ['#0e1018', '#2a3040', '#4e5870'], moss: '#1e3a28', wood: ['#0e0a0c', '#3e2a22', '#6e4a34'],
+    flowers: ['#c8d0f0', '#c8b070', '#a06a8a', '#7a6aa8'], lamp: '#ffe870', lampOff: '#3a3428',
+    rubber: '#1e3a2a', rubberL: '#4a8a52', flip: '#b0a290', flipL: '#dccfb8', stumpM: '#6a5440', stumpL: '#8a7050', bark: '#2a1e18',
+    ink: '#04060a', dark: '#03050c', steel: ['#2a3040', '#8a96b0', '#ffffff'], ballRef: '#4a6ab0', bird: '#000000', firefly: '#d8ff7a' },
+];
+// Red Rock: desert canyon. Same shared keys (sky, rails, flippers, HUD) plus its own land keys.
+const CANYON_SRC = [
+  { name: 'DAWN', sunLeft: true, sun: [40, 112, 14],
+    sky: ['#2c3068', '#5e4688', '#b8688e', '#f09a80', '#ffd0a0'], sunC: '#fff2cc', glow: '#ffbe8e', cloud: '#ffd2c4', cloudS: '#b8809e',
+    mesaD: '#5a3c66', mesaL: '#9c6680', mesaHaze: '#c88a98', cliff: ['#4a2a44', '#7a3a4a', '#a8524e', '#d07a62'], varnish: '#3a2236',
+    slick: ['#be6a62', '#d47c68', '#eca484', '#fbd0aa'], sand: ['#9a6670', '#b88078', '#d09c88', '#e6b89a'], wash: '#e0b8a0', washS: '#a87c7c',
+    sage: '#6a7a6e', sageL: '#9aa890', cactusD: '#2e4a40', cactus: '#4a7058', cactusL: '#7aa078', bloom: '#ff90b0', adobe: '#d89a80', adobeD: '#8a5a5a',
+    lake: ['#9adcd8', '#58b8c0', '#3a8aa8', '#2a5a86'], shimmer: '#fff4e6', sandS: '#a87c7c', path: '#e0b8a0', grass: ['#4a5a56', '#6a7a6e', '#8a9a84', '#b0bc9e'],
+    rock: ['#3e2638', '#7a4250', '#b06a66'], moss: '#8a8a70', wood: ['#2c1a1e', '#86564a', '#c49078'],
+    flowers: ['#fff0e0', '#ffd060', '#ff86a8', '#c09ae0'], lamp: '#ffd86a', lampOff: '#6a4a52',
+    rubber: '#226a6a', rubberL: '#5ac0b4', flip: '#f0d8be', flipL: '#fff4e2',
+    ink: '#160e1a', dark: '#140a18', steel: ['#4a3a5a', '#a092ac', '#f6eaf0'], ballRef: '#f09a80', bird: '#3a2436', firefly: '#ffe0a0', snowL: '#fff0ea', snowD: '#c8a8c4' },
+  { name: 'HIGH SUN', sunLeft: false, sun: [170, 24, 9],
+    sky: ['#2a6cd0', '#4a8ee8', '#6eacf2', '#98caf6', '#d0ecfa'], sunC: '#fffbe6', glow: '#fff2b0', cloud: '#ffffff', cloudS: '#c4d8ee',
+    mesaD: '#9a6060', mesaL: '#d89a84', mesaHaze: '#c8c4dc', cliff: ['#6a2a22', '#a8442e', '#d46a3e', '#f0a060'], varnish: '#4a2420',
+    slick: ['#d27050', '#e88a52', '#f8b67a', '#ffe0b0'], sand: ['#c8865a', '#dca070', '#ecbc8a', '#f6d6a8'], wash: '#f4dcb4', washS: '#c09a70',
+    sage: '#7a8e6a', sageL: '#aab88a', cactusD: '#2a5a38', cactus: '#3e8a4a', cactusL: '#7ac060', bloom: '#ff5a8a', adobe: '#e8b08a', adobeD: '#9a6044',
+    lake: ['#9af0e8', '#3ccad0', '#1a9ab8', '#127094'], shimmer: '#ffffff', sandS: '#c09a70', path: '#f4dcb4', grass: ['#5a6a4a', '#7a8e6a', '#9aae7a', '#c4d098'],
+    rock: ['#4a1e1a', '#9a4a36', '#d88a62'], moss: '#a8a878', wood: ['#3a2216', '#9a6a44', '#d8a878'],
+    flowers: ['#ffffff', '#ffd830', '#ff5a8a', '#b080f0'], lamp: '#ffe040', lampOff: '#6a4a30',
+    rubber: '#1a7a74', rubberL: '#4ad8c4', flip: '#f6e0c0', flipL: '#fff8ea',
+    ink: '#1a1010', dark: '#16100e', steel: ['#4a4a56', '#aab0bc', '#ffffff'], ballRef: '#6eacf2', bird: '#2a1a18', firefly: '#ffffa0', snowL: '#ffffff', snowD: '#c0d2ec' },
+  { name: 'GOLDEN HOUR', sunLeft: false, sun: [196, 104, 16],
+    sky: ['#2a2058', '#6a2e5e', '#c04a4a', '#f48a3a', '#ffc860'], sunC: '#ffeaa0', glow: '#ffa848', cloud: '#ffb878', cloudS: '#a8485a',
+    mesaD: '#5a2440', mesaL: '#c05a44', mesaHaze: '#e0784a', cliff: ['#3a1222', '#7a2422', '#c0482a', '#f08a3a'], varnish: '#2a0e1a',
+    slick: ['#b04c34', '#c8603a', '#e8884c', '#f8b070'], sand: ['#9a5038', '#c06a40', '#dc8a4e', '#f0aa64'], wash: '#f6c088', washS: '#a8603e',
+    sage: '#6a6a3e', sageL: '#a09a50', cactusD: '#2a3a22', cactus: '#4a6030', cactusL: '#8a9a44', bloom: '#ff6a6a', adobe: '#f0a070', adobeD: '#8a3e2e',
+    lake: ['#ffc080', '#c88070', '#5a6a8a', '#2e3e68'], shimmer: '#fff0b0', sandS: '#a8603e', path: '#f6c088', grass: ['#3a3220', '#5a5430', '#8a7e40', '#b8a454'],
+    rock: ['#2a0e18', '#7a3028', '#c06a40'], moss: '#9a8a4a', wood: ['#22120e', '#7a4024', '#c07a44'],
+    flowers: ['#ffe0c0', '#ffb040', '#ff6a7a', '#c070c0'], lamp: '#ffc840', lampOff: '#5a3424',
+    rubber: '#2a5a4a', rubberL: '#6aaa7a', flip: '#f0c090', flipL: '#ffe0b0',
+    ink: '#140810', dark: '#12060e', steel: ['#3a2a3a', '#a87a7a', '#ffe8c8'], ballRef: '#f48a3a', bird: '#1a0a14', firefly: '#ffd080', snowL: '#ffd8a8', snowD: '#b06a6a' },
+  { name: 'STARLIGHT', sunLeft: true, sun: [60, 30, 8], moon: true,
+    sky: ['#04040e', '#0a0c24', '#141a3a', '#1e2850', '#2c3a66'], sunC: '#f4f0dc', glow: '#2a3462', cloud: '#2a3458', cloudS: '#161e3a',
+    mesaD: '#0e1024', mesaL: '#2a2a4a', mesaHaze: '#1e2444', cliff: ['#0a0a18', '#1c1a30', '#2e2a44', '#4a425e'], varnish: '#06060e',
+    slick: ['#1e1c36', '#2c2a4a', '#3e3a5e', '#585278'], sand: ['#141428', '#1e1e36', '#2a2a46', '#383a58'], wash: '#3a3c5a', washS: '#22223a',
+    sage: '#1e2a30', sageL: '#2e3e44', cactusD: '#0a1814', cactus: '#14302a', cactusL: '#22483c', bloom: '#a06a9a', adobe: '#4a4460', adobeD: '#24203a',
+    lake: ['#3a5a8a', '#24406c', '#142a50', '#0a1834'], shimmer: '#c8dcff', sandS: '#22223a', path: '#3a3c5a', grass: ['#0e1418', '#18242a', '#24343a', '#34484c'],
+    rock: ['#08080e', '#262438', '#46425e'], moss: '#2a3040', wood: ['#0e0a0c', '#3a2c2a', '#6a5040'],
+    flowers: ['#c8d0f0', '#c8b070', '#a06a8a', '#7a6aa8'], lamp: '#ffe870', lampOff: '#34303a',
+    rubber: '#183a3a', rubberL: '#3a8a84', flip: '#b8aa98', flipL: '#e0d4c0',
+    ink: '#030308', dark: '#020208', steel: ['#2a3040', '#8a96b0', '#ffffff'], ballRef: '#4a6ab0', bird: '#000000', firefly: '#d8ff7a', snowL: '#e8ecff', snowD: '#7a84a8' },
+];
+const cookPal = src => src.map(p => {
+  const o = {};
+  for (const k in p) {
+    const v = p[k];
+    if (typeof v === 'string' && v[0] === '#') o[k] = hex(v);
+    else if (Array.isArray(v) && typeof v[0] === 'string') o[k] = v.map(hex);
+    else o[k] = v;
+  }
+  return o;
+});
+
+/* ---------------- themes ---------------- */
+// A theme reskins the same table: palettes, landscape painter, bumper sprite, ambient life, sounds and wording.
+const THEMES = [
+  { id: 'timberline', name: 'Timberline', tag: 'Pinball at the edge of the woods', swatch: '#46963e',
+    pal: cookPal(FOREST_SRC), drop: 'FOX', stand: 'OWL', cave: 'WATERFALL CAVE', caveWord: 'the waterfall cave',
+    land: forestLand, bumper: stumpBumper, notes: [523, 659, 784],
+    caveFx: P => [P.shimmer, P.lake[0], P.lake[1]],
+    ambient: night => night ? SFX.cricket() : SFX.bird(),
+    update: dt => updateBirds(dt), sky: forestSky, back: forestBack, front: forestFront },
+  { id: 'redrock', name: 'Red Rock', tag: 'Pinball in the canyon country', swatch: '#e88a52',
+    pal: cookPal(CANYON_SRC), drop: 'RAM', stand: 'SUN', cave: 'CLIFF HOUSE', caveWord: 'the cliff house',
+    land: canyonLand, bumper: cactusBumper, notes: [440, 554, 659],
+    caveFx: P => [P.sand[3], P.adobe, P.wash],
+    ambient: night => night ? (Math.random() < .35 ? SFX.coyote() : SFX.cricket()) : SFX.hawk(),
+    update: dt => updateCanyon(dt), sky: canyonSky, back: canyonBack, front: () => {} },
+];
+let TI = clamp((+(lsGet('trailhead-theme') || 0)) | 0, 0, THEMES.length - 1);
+const T = () => THEMES[TI];
+
+/* ---------------- table geometry (colliders) ---------------- */
+const BR = 5;                    // ball radius
+const GRAV = 580, MAXV = 1500;
+const STEP = 1 / 120, SUB = 8, DT = STEP / SUB;
+const segs = [], circs = [];
+function seg(ax, ay, bx, by, o = {}) {
+  const s = { ax, ay, bx, by, t: o.t ?? 2, e: o.e ?? 0.34, kind: o.kind || 'wall', id: o.id ?? 0, on: true, oneway: !!o.oneway };
+  const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+  s.dx = dx; s.dy = dy; s.L2 = dx * dx + dy * dy;
+  // up-left normal for one-way gates
+  let nx = -dy / L, ny = dx / L; if (ny > 0) { nx = -nx; ny = -ny; } s.nx = nx; s.ny = ny;
+  const m = s.t + BR + 2;
+  s.x0 = Math.min(ax, bx) - m; s.x1 = Math.max(ax, bx) + m; s.y0 = Math.min(ay, by) - m; s.y1 = Math.max(ay, by) + m;
+  segs.push(s); return s;
+}
+function chain(pts, o) { for (let i = 0; i < pts.length - 1; i++) seg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], o); }
+function arcPts(cx, cy, r, a0, a1, n) { const p = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; p.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } return p; }
+// the table is wide on top so it fills a sideways screen, and funnels into the flippers below
+const TL = -108, TR = 348, LANE_IN = 328, IN_Y = 440, IN2 = 490;
+const ARC = [...arcPts(-28, 92, 80, Math.PI, 1.5 * Math.PI, 20), ...arcPts(268, 92, 80, 1.5 * Math.PI, 2 * Math.PI, 20)];
+// straight side walls; near the bottom the inlane guides slope in to the flippers, with the apron below them
+const LEFT_WALL = [[8, IN2], [TL, IN_Y], [TL, 92]];
+const RIGHT_SLOPE = [[LANE_IN, IN_Y], [212, IN2]];
+const PF = [[8, 640], ...LEFT_WALL, ...ARC, [TR, 640], [LANE_IN, 640], ...RIGHT_SLOPE, [212, 640]];
+const APRON = [
+  [[TL - 8, IN_Y - 1], [8, IN2 - 1], [69, 534], [66, 548], [66, 700], [TL - 8, 700]],
+  [[LANE_IN, IN_Y - 1], [212, IN2 - 1], [151, 534], [154, 548], [154, 700], [TR + 8, 700], [TR + 8, 621], [LANE_IN, 621]],
+];
+
+chain([[69, 535], [8, IN2]], {});
+chain(LEFT_WALL, { t: 3 });
+chain(ARC, { t: 3, e: 0.42 });
+chain([[TR, 92], [TR, 612]], { t: 3 });
+chain([[LANE_IN, 612], [LANE_IN, 170]], {});         // plunger lane wall
+chain(RIGHT_SLOPE, {});                              // right inlane guide
+chain([[212, IN2], [151, 535]], {});                 // right inlane slope
+seg(LANE_IN, 170, TR, 156, { oneway: true, kind: 'gate', t: 1, e: 0.2 });
+const plSeg = seg(LANE_IN, 588, TR, 588, { kind: 'plunger', e: 0.05, t: 2 });
+// top lane guides
+const LANE_X = [95, 125, 155], LANE_Y = 78;
+for (const x of [80, 110, 140, 170]) seg(x, 64, x, 88, { t: 1.5, e: 0.5 });
+// slingshots (kick edge last)
+const SLING = [
+  { A: [26, 420], B: [26, 462], C: [58, 490] },
+  { A: [194, 420], B: [194, 462], C: [162, 490] },
+];
+SLING.forEach((s, i) => { seg(...s.A, ...s.B); seg(...s.B, ...s.C); s.kick = seg(...s.C, ...s.A, { kind: 'sling', id: i, e: 0.5 }); });
+// pop bumpers: tree stumps
+const BUMPERS = [{ x: 92, y: 132, r: 11 }, { x: 148, y: 132, r: 11 }, { x: 120, y: 176, r: 11 }, { x: -46, y: 150, r: 11 }, { x: 268, y: 150, r: 11 }];
+BUMPERS.forEach((b, i) => { b.flash = 0; b.cool = 0; circs.push({ x: b.x, y: b.y, r: b.r, e: 0.5, kind: 'bumper', id: i }); });
+// drop target bank (F O X) on a rock wedge
+const WEDGE = [[212, 212], [172, 224], [204, 264], [212, 270]];
+chain(WEDGE.slice(0, 3), {}); chain([WEDGE[2], WEDGE[3]], {}); chain([WEDGE[3], WEDGE[0]], {});
+const FOXD = [32 / Math.hypot(32, 40), 40 / Math.hypot(32, 40)], FOXN = [-FOXD[1], FOXD[0]];
+const DROPS = [0.22, 0.5, 0.78].map((f, i) => {
+  const cx = 172 + 32 * f + FOXN[0] * 3.5, cy = 224 + 40 * f + FOXN[1] * 3.5;
+  const s = seg(cx - FOXD[0] * 6, cy - FOXD[1] * 6, cx + FOXD[0] * 6, cy + FOXD[1] * 6, { kind: 'drop', id: i, t: 1.5, e: 0.35 });
+  return { s, cx, cy, letter: 'FOX'[i], fall: 0 };
+});
+// standups (O W L) on the left wall
+const STX = TL + 3;
+const STANDS = [316, 338, 360].map((y, i) => ({ y, letter: 'OWL'[i], s: seg(STX, y - 6, STX, y + 6, { kind: 'stand', id: i, t: 1.5, e: 0.45 }), cool: 0, flash: 0 }));
+// waterfall cave (saucer)
+const CAVE = { x: 26, y: 250, r: 7 };
+// flippers
+const FLIP = [
+  { px: 72, py: 540, len: 32, r1: 5.5, r2: 3, rest: 0.50, up: -0.45, a: 0.50, w: 0, side: 0 },
+  { px: 148, py: 540, len: 32, r1: 5.5, r2: 3, rest: Math.PI - 0.50, up: Math.PI + 0.45, a: Math.PI - 0.50, w: 0, side: 1 },
+];
+
+/* ---------------- scene art ---------------- */
+const SX0 = -200, SY0 = -80, SW = 640, SH = 760;
+function inPlayfield(x, y) { let c = false; for (let i = 0, j = PF.length - 1; i < PF.length; j = i++) { const [xi, yi] = PF[i], [xj, yj] = PF[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+const FAR_PEAKS = [[-96, 54, .62], [-30, 72, .7], [40, 40, .66], [104, 64, .72], [170, 36, .6], [238, 60, .68], [300, 44, .64], [360, 66, .7]];
+const MID_PEAKS = [[-70, 112, .78], [6, 98, .85], [70, 120, .8], [132, 104, .9], [196, 94, .82], [262, 116, .8], [326, 100, .86]];
+const shore1 = x => 252 + (fbm(x * 0.05, 7.3) - 0.5) * 10;
+const shore2 = x => 372 + (fbm(x * 0.04, 9.1) - 0.5) * 14;
+const creek1 = x => 603 + (fbm(x * 0.06, 2.2) - 0.5) * 6;
+const creek2 = x => 630 + (fbm(x * 0.05, 4.4) - 0.5) * 6;
+const pathX = y => 110 + Math.sin(y * 0.035) * 16 + Math.sin(y * 0.011 + 1) * 8;
+
+/* shared: dithered sky gradient, stars at night, sun or moon with glow */
+function* skyAndSun(P, set) {
+  for (let y = SY0; y < 200; y++) {
+    if ((y & 31) === 0) yield;
+    const t = clamp((y + 80) / 215, 0, 1) * (P.sky.length - 1); const i0 = Math.min(P.sky.length - 2, Math.floor(t)), f = t - i0;
+    for (let x = SX0; x < SX0 + SW; x++) set(x, y, dith(x, y, f) ? P.sky[i0 + 1] : P.sky[i0]);
+  }
+  if (P.moon) { const SR = mulberry32(777); for (let i = 0; i < 260; i++) { const x = SX0 + SR() * SW, y = SY0 + SR() * 200; set(x, y, SR() < .3 ? P.snowL : mix(P.sky[1], P.snowL, .55)); } }
+  // sun / moon with dithered glow
+  { const [sx, sy, sr] = P.sun;
+    for (let y = sy - sr - 12; y <= sy + sr + 12; y++) for (let x = sx - sr - 12; x <= sx + sr + 12; x++) {
+      const dd = Math.hypot(x - sx, y - sy);
+      if (dd <= sr) { if (P.moon && Math.hypot(x - sx - 4, y - sy + 2) < sr - 1) continue; set(x, y, (P.moon && dd > sr - 1.2) ? P.snowD : P.sunC); }
+      else if (dd < sr + 11 && !P.moon) { const f = 1 - (dd - sr) / 11; if (dith(x, y, f * .85)) set(x, y, P.glow); }
+      else if (dd < sr + 6 && P.moon) { const f = 1 - (dd - sr) / 6; if (dith(x, y, f * .6)) set(x, y, P.glow); }
+    }
+  }
+}
+
+/* Timberline: mountains, pine forest, lake, waterfall, meadow, creek */
+function* forestLand(P, set, get) {
+  const R = mulberry32(90210);
+  // mountains
+  function* mountains(peaks, baseY, cD, cL, haze, hazeFrom, snowCut, snowDepth, seedK) {
+    const splitN = new Float32Array(400); for (let y = 0; y < 400; y++) splitN[y] = fbm(y * 0.16, seedK + 3) - 0.5;
+    for (let x = SX0; x < SX0 + SW; x++) {
+      if ((x & 15) === 0) yield;
+      const snowN = (fbm(x * 0.21, seedK + 5) - 0.5) * 7;
+      let ridge = 1e9;
+      for (const p of peaks) ridge = Math.min(ridge, p[1] + Math.abs(x - p[0]) * p[2]);
+      ridge += (fbm(x * 0.13, seedK) - 0.5) * 5;
+      for (let y = Math.floor(ridge); y < baseY; y++) {
+        let g = null;
+        for (const p of peaks) if (y >= p[1] + Math.abs(x - p[0]) * p[2] - 3 && (!g || p[1] < g[1])) g = p;
+        if (!g) g = peaks[0];
+        const split = g[0] + splitN[clamp(y, 0, 399)] * 10 * clamp((y - g[1]) / 30, 0, 1.4);
+        const lit = (x < split) === P.sunLeft;
+        let c = lit ? cL : cD;
+        if (hash2(x * 3 + seedK, y) < 0.05) c = lit ? cD : cL;
+        const sl = g[1] + snowDepth + snowN;
+        if (g[1] < snowCut && y < sl) c = lit ? P.snowL : P.snowD;
+        if (y > hazeFrom && dith(x, y, (y - hazeFrom) / (baseY - hazeFrom))) c = haze;
+        set(x, y, c);
+      }
+    }
+  }
+  yield* mountains(FAR_PEAKS, 176, P.farD, P.farL, P.farHaze, 112, 66, 15, 11);
+  yield* mountains(MID_PEAKS, 214, P.midD, P.midL, P.pineHaze, 160, 104, 10, 23);
+  // forest floor & trees
+  for (let x = SX0; x < SX0 + SW; x++) { const top = 194 + (fbm(x * 0.07, 3.3) - 0.5) * 10; for (let y = Math.floor(top); y < 262; y++) set(x, y, hash2(x, y) < .1 ? P.pine1 : P.pine0); }
+  function pine(x0, by, h, o, m, l, tr) {
+    x0 = Math.round(x0); by = Math.round(by);
+    const th = Math.max(2, Math.round(h * .12)), ch = h - th, maxW = Math.max(2.5, h * .34), tiers = h > 20 ? 4 : 3, tl = ch / tiers;
+    for (let r = 1; r < ch; r++) {
+      const f = r / ch, inT = (r % tl) / tl;
+      const w = Math.round(maxW * (0.22 + 0.78 * f) * (0.5 + 0.5 * inT));
+      const y = by - h + r;
+      for (let dx = -w; dx <= w; dx++) {
+        const lit = P.sunLeft ? dx < 0 : dx > 0, edge = Math.abs(dx) === w;
+        let c = m;
+        if (lit && Math.abs(dx) >= w * .4) c = l;
+        if (edge && !lit) c = o;
+        if (inT > .82 && Math.abs(dx) > w * .55 && !lit) c = o;
+        set(x0 + dx, y, c);
+      }
+    }
+    for (let y = by - th; y <= by; y++) { set(x0, y, tr); if (h > 22) set(x0 + 1, y, tr); }
+  }
+  const trees = [];
+  for (let i = 0; i < 147; i++) trees.push({ x: SX0 + R() * SW, by: 186 + R() * 16, h: 12 + R() * 9, back: true });
+  for (let i = 0; i < 187; i++) trees.push({ x: SX0 + R() * SW, by: 204 + R() * 50, h: 15 + R() * 15, back: false });
+  trees.sort((a, b) => a.by - b.by);
+  yield;
+  for (const t of trees) t.back ? pine(t.x, t.by, t.h, P.pine0, P.pineHaze, P.pine1, P.pine0) : pine(t.x, t.by, t.h, P.pine0, P.pine1, P.pine2, P.trunk);
+  // lake + reflections
+  for (let x = SX0; x < SX0 + SW; x++) {
+    if ((x & 31) === 0) yield;
+    const s1 = Math.round(shore1(x)), s2 = Math.round(shore2(x));
+    for (let y = s1; y < s2; y++) {
+      const t = clamp((y - s1) / (s2 - s1 - 6), 0, 1) * 3; const i0 = Math.min(2, Math.floor(t));
+      let c = dith(x, y, t - i0) ? P.lake[i0 + 1] : P.lake[i0];
+      if (y > s2 - 5) c = P.lake[1];
+      const k = y - s1;
+      if (k < 52 && (k % 4 !== 3)) {
+        const rip = ((hash2(0, y) * 3) | 0) - 1;
+        const src = get(x + rip, s1 - k - 2);
+        const f = .42 + .5 * k / 52;
+        if (dith(x, y, 1 - k / 70)) c = mix(mix(src, [0, 0, 0], .28), c, f);
+      }
+      set(x, y, c);
+    }
+    for (let y = s2; y < s2 + 7; y++) set(x, y, dith(x, y, (y - s2) / 7) ? P.sandS : (hash2(x, y) < .08 ? P.sandS : P.sand));
+  }
+  // lily pads and a few lake rocks
+  for (const [px, py, fl] of [[62, 300, 1], [150, 318, 0], [96, 346, 1], [176, 292, 0], [48, 356, 0], [132, 288, 1], [190, 350, 1]]) {
+    for (let y = -3; y <= 3; y++) for (let x = -5; x <= 5; x++) { const e = (x * x) / 25 + (y * y) / 9; if (e > 1 || (x > 0 && Math.abs(y) <= Math.abs(x) * .35 && x > 1)) continue; set(px + x, py + y, e > .7 ? P.grass[0] : (y < 0 ? P.grass[3] : P.grass[2])); }
+    if (fl) { set(px - 1, py - 1, P.flowers[2]); set(px, py - 2, P.flowers[2]); set(px - 2, py - 2, P.flowers[2]); set(px - 1, py - 2, P.flowers[1]); }
+  }
+  // waterfall cliff (left, feeding the cave)
+  for (let y = 166; y < 266; y++) for (let x = 2; x < 50; x++) {
+    const edge = 46 - (y - 166) * .05 + (fbm(y * .12, 5) - .5) * 10;
+    const topE = 170 + (fbm(x * .2, 6) - .5) * 6;
+    if (x > edge || y < topE) continue;
+    const n = fbm(x * .18, y * .18);
+    let c = n > .6 ? P.rock[2] : n > .42 ? P.rock[1] : P.rock[0];
+    if (y < topE + 3 + hash2(x, 1) * 3) c = P.moss;
+    if (x > edge - 1.5) c = P.rock[0];
+    set(x, y, c);
+  }
+  for (let y = 170; y < 252; y++) for (let x = 17; x <= 32; x++) {
+    const w = (x + y * 2 + ((y * 7) % 5)) % 6;
+    set(x, y, x === 17 || x === 32 ? P.lake[1] : w < 2 ? P.shimmer : w < 4 ? P.lake[0] : P.lake[1]);
+  }
+  for (let y = 244; y < 264; y++) for (let x = 6; x < 48; x++) { const e = ((x - 26) ** 2) / 300 + ((y - 254) ** 2) / 50; if (e < 1 && dith(x, y, 1.15 - e)) set(x, y, e < .45 ? P.shimmer : P.lake[0]); }
+  // meadow
+  const meadowTop = x => shore2(x) + 7;
+  for (let x = SX0; x < SX0 + SW; x++) {
+    if ((x & 15) === 0) yield;
+    const c1 = creek1(x), c2 = creek2(x);
+    for (let y = Math.round(meadowTop(x)); y < SY0 + SH; y++) {
+      if (y >= c1 - 2 && y < c2 + 2) continue;
+      const bx = x >> 1, by = y >> 1, key = (by - (SY0 >> 1)) * 320 + (bx - (SX0 >> 1));
+      let nb = MEADOW_N[key]; if (nb < 0) nb = MEADOW_N[key] = vnoise(bx * .11, by * .11) * .66 + vnoise(bx * .28, by * .28) * .34;
+      const n = nb + (hash2(x, y) - .5) * .18;
+      let c = n < .36 ? P.grass[0] : n < .5 ? P.grass[1] : n < .66 ? P.grass[2] : P.grass[3];
+      const h = hash2(x * 7, y * 3); if (h < .04) c = P.grass[3]; else if (h < .07) c = P.grass[0];
+      set(x, y, c);
+    }
+  }
+  // dirt path from the shore down to the creek
+  for (let y = 380; y < 606; y++) { const cx = pathX(y), hw = 4 + (y - 380) / 226 * 4; for (let x = Math.floor(cx - hw - 1); x <= cx + hw + 1; x++) { const dd = Math.abs(x - cx); if (dd > hw + .5) { if (dith(x, y, .5)) set(x, y, P.pathS); continue; } set(x, y, dd > hw - 1 ? P.pathS : (hash2(x, y) < .1 ? P.pathS : P.path)); } }
+  // creek at the bottom
+  for (let x = SX0; x < SX0 + SW; x++) { const a = Math.round(creek1(x)), b = Math.round(creek2(x)); for (let y = a - 2; y < b + 2; y++) { let c; if (y < a || y >= b) c = P.sand; else { const t = (y - a) / (b - a); c = t < .2 ? P.lake[0] : dith(x, y, t) ? P.lake[2] : P.lake[1]; } set(x, y, c); } }
+  // flowers, rocks, bushes
+  const FR = mulberry32(4242);
+  for (let i = 0; i < 230; i++) {
+    const x = SX0 + FR() * SW, y = 392 + FR() * 205, col = P.flowers[(FR() * 4) | 0], big = FR() < .35;
+    if (Math.abs(x - pathX(y)) < 10 || y > creek1(x) - 3) continue;
+    if (big) { set(x - 1, y, col); set(x + 1, y, col); set(x, y - 1, col); set(x, y + 1, col); set(x, y, P.flowers[1]); } else set(x, y, col);
+  }
+  for (let i = 0; i < 26; i++) {
+    const x = SX0 + FR() * SW, y = 395 + FR() * 200, w = 2 + FR() * 3 | 0;
+    if (Math.abs(x - pathX(y)) < 10) continue;
+    for (let yy = -2; yy <= 1; yy++) for (let xx = -w; xx <= w; xx++) { if ((xx * xx) / (w * w) + (yy * yy) / 4 > 1) continue; set(x + xx, y + yy, yy < 0 && xx < 0 ? P.rock[2] : yy > 0 ? P.rock[0] : P.rock[1]); }
+  }
+}
+
+/* Red Rock: mesas with a far arch, canyon rim with hoodoos, swirling slickrock, desert floor, cliff house, river */
+const FAR_MESAS = [[-130, -70, 104], [-52, 6, 120], [22, 70, 100], [96, 128, 128], [212, 262, 108], [290, 360, 98]];
+const ARCH = { x0: 146, x1: 186, top: 120, hx: 166, hy: 150, rx: 11, ry: 17 };
+const BUTTES = [[-62, -8, 132], [206, 252, 142]];
+const HOODOOS = [[54, 170, 3], [63, 182, 2], [120, 166, 3], [186, 168, 4], [196, 180, 2], [-24, 166, 4], [262, 168, 3]];
+const POTHOLES = [[58, 300, 9, 4], [168, 338, 7, 3], [116, 354, 5, 2]];
+const ROOMS = [[6, 236, 11, 18], [16, 226, 9, 28], [25, 238, 13, 16], [37, 232, 8, 22]];
+const DESERT_N = new Float32Array(320 * 400).fill(-1);
+const rimY = x => 196 + (fbm(x * 0.035, 12.5) - 0.5) * 26;
+function* canyonLand(P, set, get) {
+  // milky way at night: a soft band first, then dense stars along it
+  if (P.moon) {
+    const SR = mulberry32(31337), band = x => 22 - (x - 120) * 0.32, glow = mix(P.sky[3], P.snowL, .14);
+    for (let x = SX0; x < SX0 + SW; x++) { const cy = band(x); for (let y = Math.floor(cy - 14); y < cy + 14; y++) if (y < 186 && dith(x, y, (1 - Math.abs(y - cy) / 14) * .45) && hash2(x, y + 60) < .8) set(x, y, glow); }
+    for (let i = 0; i < 700; i++) { const x = SX0 + SR() * SW, u = SR() * 2 - 1, y = band(x) + u * u * u * 30 + (SR() - .5) * 10; if (y > 186) continue; set(x, y, SR() < .3 ? P.snowL : mix(P.sky[3], P.snowL, .45 + SR() * .3)); }
+  }
+  yield;
+  // far mesas: caprock, a light cliff band, then darker talus slopes fading into haze
+  const farTop = x => { let t = 1e9; for (const [x0, x1, h] of FAR_MESAS) { const dd = Math.max(x0 - x, x - x1, 0); t = Math.min(t, dd > 0 ? h + 16 + dd * 0.7 : h); } return t + (fbm(x * .2, 31) - .5) * 2; };
+  const capAt = x => { let h = null; for (const [x0, x1, hh] of FAR_MESAS) if (x >= x0 - 1 && x <= x1 + 1) h = h === null ? hh : Math.min(h, hh); return h; };
+  for (let x = SX0; x < SX0 + SW; x++) {
+    if ((x & 15) === 0) yield;
+    const top = farTop(x), cap = capAt(x), sl = farTop(x + 1) - farTop(x - 1);
+    const litSlope = Math.abs(sl) > .3 && (sl < 0) === P.sunLeft;
+    for (let y = Math.floor(top); y < 200; y++) {
+      const k = y - top;
+      let c;
+      if (cap !== null && y < cap + 16) c = (y - cap === 6 || y - cap === 7 && hash2(x, 3) < .5) ? P.mesaD : P.mesaL;
+      else c = litSlope && dith(x, y, .5) ? P.mesaL : P.mesaD;
+      if (k < 1.2) c = P.mesaL;
+      if (y > 150 && dith(x, y, (y - 150) / 50)) c = P.mesaHaze;
+      set(x, y, c);
+    }
+  }
+  // a far natural arch standing on its own fin
+  for (let y = ARCH.top; y < 200; y++) for (let x = ARCH.x0; x <= ARCH.x1; x++) {
+    const e = ((x - ARCH.hx) / ARCH.rx) ** 2 + ((y - ARCH.hy) / ARCH.ry) ** 2;
+    const half = (ARCH.x1 - ARCH.x0) / 2, taper = Math.max(0, y - ARCH.top - 4) * .12, inFin = Math.abs(x - (ARCH.x0 + half)) <= half - (y < ARCH.top + 3 ? 2 : 0) + taper;
+    if (!inFin || e < 1) continue;
+    let c = (x < ARCH.hx) === P.sunLeft ? P.mesaL : P.mesaD;
+    if (e < 1.25 && y < ARCH.hy) c = P.mesaD;
+    if (y === ARCH.top || (y === ARCH.top + 1 && hash2(x, 5) < .5)) c = P.mesaL;
+    if (y > 150 && dith(x, y, (y - 150) / 50)) c = P.mesaHaze;
+    set(x, y, c);
+  }
+  // canyon rim: layered red cliffs with buttes, desert varnish streaks
+  const topAt = x => { let t = rimY(x); for (const [x0, x1, h] of BUTTES) { const dd = Math.max(x0 - x, x - x1, 0); t = Math.min(t, dd > 0 ? h + dd * 2.4 : h + (fbm(x * .3, 9) - .5) * 2); } return t; };
+  const strat = (x, y) => (y + (fbm(x * .04, y * .01 + 3) - .5) * 6) / 7;
+  for (let x = SX0; x < SX0 + SW; x++) {
+    if ((x & 15) === 0) yield;
+    const top = topAt(x), streak = hash2((x >> 1) * 3, 17), sl = topAt(x + 1) - topAt(x - 1);
+    const side = Math.abs(sl) > 1.2 ? ((sl < 0) === P.sunLeft ? 1 : -1) : 0;
+    for (let y = Math.floor(top); y < 262; y++) {
+      const k = y - top, s = strat(x, y), layer = Math.floor(s);
+      let c = layer % 2 ? P.cliff[1] : P.cliff[2];
+      if (side > 0) c = P.cliff[2]; else if (side < 0) c = P.cliff[1];
+      if (s - layer < .16) c = P.cliff[0];
+      else if (s - layer > .86 && side >= 0) c = P.cliff[3];
+      if (k < 1.5) c = P.cliff[3];
+      if (streak < .1 && k > 2 && k < 5 + streak * 160 && dith(x, y, .55 - k / 60)) c = P.varnish;
+      if (y > 244 && dith(x, y, (y - 244) / 16)) c = P.cliff[0];
+      set(x, y, c);
+    }
+  }
+  // hoodoos: spires with darker caprock
+  for (const [hx, hy, w] of HOODOOS) {
+    const base = rimY(hx) + 4;
+    for (let y = hy; y < base; y++) {
+      const ww = y < hy + 3 ? w + 1 : Math.max(1, Math.round(w * (.75 + .25 * Math.sin(y * .55 + hx))));
+      for (let x = hx - ww; x <= hx + ww; x++) {
+        let c = y < hy + 3 ? (y === hy ? P.cliff[2] : P.cliff[0]) : ((x < hx) === P.sunLeft ? P.cliff[3] : P.cliff[1]);
+        if (y >= hy + 3 && (x === hx - ww || x === hx + ww)) c = P.cliff[0];
+        set(x, y, c);
+      }
+    }
+  }
+  yield;
+  // slickrock: swirling cross-bedded sandstone
+  for (let x = SX0; x < SX0 + SW; x++) {
+    if ((x & 15) === 0) yield;
+    const s1 = Math.round(shore1(x)), s2 = Math.round(shore2(x));
+    for (let y = s1; y < s2; y++) {
+      const n = fbm(x * .022, y * .03 + 5), v = y * .26 + Math.sin(x * .05 + n * 6) * 4.5 + n * 22, f = v - Math.floor(v / 4) * 4;
+      let c = f < 1 ? P.slick[0] : f < 2.2 ? P.slick[1] : f < 3.4 ? P.slick[2] : P.slick[3];
+      if (f > 3.15 && f < 3.4 && hash2(x, y) < .5) c = P.slick[3];
+      const k = y - s1;
+      if (k < 7 && dith(x, y, 1 - k / 7)) c = P.cliff[0];
+      if (y > s2 - 3) c = P.slick[0];
+      set(x, y, c);
+    }
+    for (let y = s2; y < s2 + 7; y++) set(x, y, dith(x, y, (y - s2) / 7) ? P.sand[1] : (hash2(x, y) < .1 ? P.sand[0] : P.sand[2]));
+  }
+  // potholes of rainwater reflecting the sky
+  for (const [px, py, rx, ry] of POTHOLES) for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++) {
+    const e = (x * x) / (rx * rx) + (y * y) / (ry * ry); if (e > 1) continue;
+    set(px + x, py + y, e > .7 ? (y < 0 ? P.cliff[0] : P.slick[3]) : (y < -ry * .3 ? P.lake[2] : dith(px + x, py + y, .5) ? P.lake[0] : P.lake[1]));
+  }
+  // desert floor with wind ripples
+  for (let x = SX0; x < SX0 + SW; x++) {
+    if ((x & 15) === 0) yield;
+    const c1 = creek1(x), c2 = creek2(x);
+    for (let y = Math.round(shore2(x) + 7); y < SY0 + SH; y++) {
+      if (y >= c1 - 2 && y < c2 + 2) continue;
+      const bx = x >> 1, by = y >> 1, key = (by - (SY0 >> 1)) * 320 + (bx - (SX0 >> 1));
+      let nb = DESERT_N[key]; if (nb < 0) nb = DESERT_N[key] = vnoise(bx * .09, by * .09) * .7 + vnoise(bx * .3, by * .3) * .3;
+      const n = nb + (hash2(x, y) - .5) * .14;
+      let c = n < .34 ? P.sand[0] : n < .5 ? P.sand[1] : n < .66 ? P.sand[2] : P.sand[3];
+      if (n > .42 && Math.sin(y * .62 + x * .09 + nb * 9) > .84) c = P.sand[1];
+      const h = hash2(x * 7, y * 3); if (h < .03) c = P.sand[3]; else if (h < .045) c = P.rock[1];
+      set(x, y, c);
+    }
+  }
+  // dry wash with pebbles, from the slickrock down to the river
+  for (let y = 380; y < 606; y++) { const cx = pathX(y), hw = 5 + (y - 380) / 226 * 5; for (let x = Math.floor(cx - hw - 1); x <= cx + hw + 1; x++) { const dd = Math.abs(x - cx); if (dd > hw + .5) { if (dith(x, y, .5)) set(x, y, P.washS); continue; } let c = dd > hw - 1 ? P.washS : P.wash; const h = hash2(x * 5, y * 7); if (h < .07) c = P.rock[1]; else if (h < .1) c = P.rock[2]; else if (dd < hw - 2 && Math.sin(y * .9 + cx * .3) > .92) c = P.washS; set(x, y, c); } }
+  // river at the bottom
+  for (let x = SX0; x < SX0 + SW; x++) { const a = Math.round(creek1(x)), b = Math.round(creek2(x)); for (let y = a - 2; y < b + 2; y++) { let c; if (y < a || y >= b) c = P.sand[1]; else { const t = (y - a) / (b - a); c = t < .2 ? P.lake[0] : dith(x, y, t) ? P.lake[2] : P.lake[1]; } set(x, y, c); } }
+  yield;
+  // plants: flowers, sagebrush, prickly pear, barrel cacti, yucca, rocks
+  const PR = mulberry32(8080), free = (x, y, m) => Math.abs(x - pathX(y)) > m + 8 && y < creek1(x) - 5 - m && y > shore2(x) + 10 + m;
+  for (let i = 0; i < 150; i++) { const x = SX0 + PR() * SW, y = 392 + PR() * 205, col = P.flowers[(PR() * 4) | 0], two = PR() < .3; if (!free(x, y, 0)) continue; set(x, y, col); if (two) { set(x + 1, y, col); set(x, y + 1, P.sage); } }
+  for (let i = 0; i < 46; i++) {
+    const x = Math.round(SX0 + PR() * SW), y = Math.round(398 + PR() * 196), r = 2 + PR() * 2.5; if (!free(x, y, r)) continue;
+    const R2 = Math.ceil(r);
+    for (let xx = -R2; xx <= R2 + 2; xx++) if (dith(x + xx, y, .55)) set(x + xx + 1, y + R2 + 1, P.sand[0]);
+    for (let yy = -R2; yy <= R2; yy++) for (let xx = -R2 - 1; xx <= R2 + 1; xx++) { const e = (xx * xx) / ((r + 1) * (r + 1)) + (yy * yy) / (r * r); if (e > 1 || hash2(x + xx + 99, y + yy) < .16) continue; set(x + xx, y + yy, e > .62 ? (yy > 0 ? P.grass[0] : P.sage) : (yy < 0 && xx < 1 ? P.sageL : P.sage)); }
+  }
+  const pad = (cx, cy, rx, ry) => { for (let yy = -ry; yy <= ry; yy++) for (let xx = -rx; xx <= rx; xx++) { const e = (xx * xx) / (rx * rx) + (yy * yy) / (ry * ry); if (e > 1) continue; set(cx + xx, cy + yy, e > .66 ? P.cactusD : (xx + yy < -1 ? P.cactusL : P.cactus)); } };
+  for (let i = 0; i < 9; i++) {
+    const x = Math.round(16 + PR() * 208), y = Math.round(404 + PR() * 180); if (!free(x, y, 6)) continue;
+    for (let xx = -6; xx <= 7; xx++) if (dith(x + xx, y, .55)) set(x + xx + 1, y + 5, P.sand[0]);
+    pad(x, y, 3, 4); pad(x + 4, y - 3, 2, 3); pad(x - 4, y - 2, 2, 3);
+    set(x + 4, y - 7, P.bloom); set(x - 4, y - 6, P.bloom); set(x, y - 5, P.flowers[1]);
+  }
+  for (let i = 0; i < 11; i++) {
+    const x = Math.round(16 + PR() * 208), y = Math.round(404 + PR() * 180); if (!free(x, y, 4)) continue;
+    for (let xx = -3; xx <= 4; xx++) if (dith(x + xx, y, .55)) set(x + xx + 1, y + 4, P.sand[0]);
+    for (let yy = -3; yy <= 3; yy++) for (let xx = -3; xx <= 3; xx++) { const r = Math.hypot(xx, yy); if (r > 3.2) continue; const rib = ((Math.floor((Math.atan2(yy, xx) + Math.PI) / (Math.PI * 2) * 8)) & 1); set(x + xx, y + yy, r > 2.6 ? P.cactusD : rib ? P.cactus : P.cactusL); }
+    set(x, y, P.bloom); set(x + 1, y, P.flowers[1]);
+  }
+  for (let i = 0; i < 7; i++) {
+    const x = Math.round(16 + PR() * 208), y = Math.round(404 + PR() * 180); if (!free(x, y, 5)) continue;
+    for (let a = 0; a < 11; a++) { const an = a / 11 * 6.283 + PR() * .4, L = 3 + PR() * 2.5; for (let k = 1; k <= L; k++) set(x + Math.cos(an) * k, y + Math.sin(an) * k * .7, k > L - 1 ? P.sageL : P.cactus); }
+    set(x, y, P.cactusD);
+  }
+  for (let i = 0; i < 22; i++) {
+    const x = SX0 + PR() * SW, y = 398 + PR() * 196, w = 2 + PR() * 3 | 0; if (!free(x, y, 3)) continue;
+    for (let yy = -2; yy <= 1; yy++) for (let xx = -w; xx <= w; xx++) { if ((xx * xx) / (w * w) + (yy * yy) / 4 > 1) continue; set(x + xx, y + yy, yy < 0 && xx < 0 ? P.rock[2] : yy > 0 ? P.rock[0] : P.rock[1]); }
+  }
+  yield;
+  // cliff house: an alcove in the left cliff with adobe rooms (the jackpot saucer sits in its doorway)
+  for (let y = 166; y < 268; y++) for (let x = 0; x < 52; x++) {
+    const edge = 48 - (y - 166) * .04 + (fbm(y * .1, 15) - .5) * 8, topE = 172 + (fbm(x * .2, 16) - .5) * 6;
+    if (x > edge || y < topE) continue;
+    const s = strat(x, y), layer = Math.floor(s);
+    let c = layer % 2 ? P.cliff[1] : P.cliff[2];
+    if (s - layer < .16) c = P.cliff[0];
+    if (y < topE + 2) c = P.cliff[3];
+    if (x > edge - 1.5) c = P.cliff[0];
+    const ax = (x - 26) / 22, ay = (y - 246) / 30, inA = ax * ax + ay * ay < 1 && y < 258;
+    if (inA) c = dith(x, y, clamp((y - 218) / 44, 0, 1) * .7) ? P.cliff[1] : mix(P.cliff[0], P.ink, .35);
+    else if (hash2(x * 3, 23) < .2 && y - topE < 24 && dith(x, y, .6)) c = P.varnish;
+    set(x, y, c);
+  }
+  for (let x = 3; x < 48; x++) for (let y = 254; y < 260; y++) set(x, y, y < 256 ? P.sand[2] : dith(x, y, .5) ? P.sand[0] : P.sand[1]);
+  const hi = P.sand[3];
+  for (const [rx, ry, rw, rh] of ROOMS) {
+    for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) set(x, y, y === ry ? hi : x === rx + rw - 1 ? P.adobeD : (hash2(x, y) < .08 ? P.adobeD : P.adobe));
+    for (let x = rx + 1; x < rx + rw - 1; x += 3) set(x, ry + 2, P.wood[1]);
+    if (rh > 20) { set(rx + 3, ry + 6, P.ink); set(rx + 4, ry + 6, P.ink); set(rx + 3, ry + 7, P.ink); set(rx + 4, ry + 7, P.ink); }
+    if (rw < 12) { for (let y = ry + rh - 8; y < ry + rh; y++) for (let x = rx + 2; x < rx + 5; x++) set(x, y, P.ink); set(rx + 1, ry + rh - 8, P.ink); set(rx + 5, ry + rh - 8, P.ink); }
+  }
+  for (let y = 236; y < 256; y++) { set(46, y, P.wood[1]); set(49, y, P.wood[1]); if (y % 3 === 0) { set(47, y, P.wood[2]); set(48, y, P.wood[2]); } }
+}
+function cactusBumper(P) {
+  return lit => canvasOf(25, 25, set => {
+    for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) {
+      const dx = x - 12, dy = y - 12, r = Math.hypot(dx, dy); if (r > 11.4) continue;
+      const rib = Math.floor((Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2) * 14) & 1;
+      let c;
+      if (r > 10.4) c = P.ink;
+      else if (r > 8.8) c = lit ? P.lamp : (dx + dy < -6 ? P.cactusL : rib ? P.cactus : P.cactusD);
+      else { c = rib ? P.cactus : P.cactusD; if (dx + dy < -5 && rib) c = P.cactusL; if (lit) c = rib ? P.flipL : P.lamp; if (!lit && rib && r > 3.5 && hash2(x * 7, y * 5) < .14) c = P.flipL; }
+      if (r < 3.4) c = hash2(x + 3, y) < .5 ? P.bloom : P.flowers[1];
+      if (r < 1.3) c = lit ? P.flipL : P.flowers[0];
+      set(x, y, c);
+    }
+  });
+}
+
+function* buildSceneGen(T, P) {
+  const A = new ImageData(SW, SH), d = A.data;
+  const set = (x, y, c) => { x = Math.round(x); y = Math.round(y); const ix = x - SX0, iy = y - SY0; if (ix < 0 || iy < 0 || ix >= SW || iy >= SH) return; const i = (iy * SW + ix) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255; };
+  const get = (x, y) => { x = clamp(Math.round(x) - SX0, 0, SW - 1); y = clamp(Math.round(y) - SY0, 0, SH - 1); const i = (y * SW + x) * 4; return [d[i], d[i + 1], d[i + 2]]; };
+  yield* skyAndSun(P, set);
+  yield* T.land(P, set, get);
+  // campfire stones on the apron (fire itself is animated)
+  for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, x = 110 + Math.cos(a) * 6, y = 590 + Math.sin(a) * 3; set(x, y, P.rock[1]); set(x + 1, y, P.rock[0]); set(x, y - 1, P.rock[2]); }
+  set(109, 590, P.wood[1]); set(110, 590, P.wood[0]); set(111, 590, P.wood[1]); set(108, 591, P.wood[1]); set(112, 591, P.wood[1]);
+  // dim everything outside the playfield
+  for (let y = SY0; y < SY0 + SH; y++) { if ((y & 63) === 0) yield; for (let x = SX0; x < SX0 + SW; x++) {
+    if (inPlayfield(x, y)) continue;
+    const i = ((y - SY0) * SW + (x - SX0)) * 4, c = mix([d[i], d[i + 1], d[i + 2]], P.dark, .44);
+    d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
+  } }
+  const cA = document.createElement('canvas'); cA.width = SW; cA.height = SH; cA.getContext('2d').putImageData(A, 0, 0);
+  yield;
+  const rails = yield* buildRails(P);
+  return { land: cA, rails, spr: buildSprites(T, P) };
+}
+const MEADOW_N = new Float32Array(320 * 400).fill(-1);
+function buildScene(T, P) { const it = buildSceneGen(T, P); let r; do { r = it.next(); } while (!r.done); return r.value; }
+
+/* rails, slings, wedge: static table structure drawn above the animated landscape */
+function* buildRails(P) {
+  const B = new ImageData(SW, SH), d = B.data;
+  const set = (x, y, c, a = 255) => { x = Math.round(x); y = Math.round(y); const ix = x - SX0, iy = y - SY0; if (ix < 0 || iy < 0 || ix >= SW || iy >= SH) return; const i = (iy * SW + ix) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = a; };
+  const has = (x, y) => { const ix = Math.round(x) - SX0, iy = Math.round(y) - SY0; if (ix < 0 || iy < 0 || ix >= SW || iy >= SH) return false; return d[((iy * SW + ix) * 4) + 3] === 255; };
+  const disk = (x, y, r, c, a) => { for (let yy = Math.floor(-r); yy <= Math.ceil(r); yy++) for (let xx = Math.floor(-r); xx <= Math.ceil(r); xx++) if (xx * xx + yy * yy <= r * r + .3) { if (a < 255 && has(x + xx, y + yy)) continue; set(x + xx, y + yy, c, a); } };
+  const strokes = [
+    { p: [[TL, 690], [TL, 92]], r: 3 }, { p: ARC, r: 3 }, { p: [[TR, 92], [TR, 690]], r: 3 },
+    { p: [[TL, IN_Y], [8, IN2], [69, 535]], r: 2 }, { p: [...RIGHT_SLOPE, [151, 535]], r: 2 },
+    { p: [[LANE_IN, 616], [LANE_IN, 170]], r: 2 }, { p: [[LANE_IN, 618], [TR, 618]], r: 2 },
+    ...[80, 110, 140, 170].map(x => ({ p: [[x, 64], [x, 88]], r: 1.5 })),
+  ];
+  const walk = (pts, fn) => { for (let i = 0; i < pts.length - 1; i++) { const [ax, ay] = pts[i], [bx, by] = pts[i + 1], L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L * 1.2)); let nx = -(by - ay) / L, ny = (bx - ax) / L; if (nx + ny > 0) { nx = -nx; ny = -ny; } for (let k = 0; k <= n; k++) fn(ax + (bx - ax) * k / n, ay + (by - ay) * k / n, nx, ny, i * 1000 + k); } };
+  // polygons: slings and wedge (rock)
+  const polys = [...SLING.map(s => [s.A, s.B, s.C]), WEDGE];
+  const inPoly = (x, y, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  yield;
+  // shadows first (alpha), under everything
+  for (const s of strokes) walk(s.p, (x, y) => disk(x + 2, y + 3, s.r, P.ink, 95));
+  for (const pts of polys) { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); for (let y = Math.min(...ys); y < Math.max(...ys) + 6; y++) for (let x = Math.min(...xs); x < Math.max(...xs) + 5; x++) if (inPoly(x - 2, y - 3, pts) && !has(x, y)) set(x, y, P.ink, 95); }
+  for (const b of BUMPERS) for (let y = -12; y <= 12; y++) for (let x = -12; x <= 12; x++) if ((x * x) / 144 + (y * y) / 100 <= 1) { const X = b.x + x + 2, Y = b.y + y + 4; if (!has(X, Y)) set(X, Y, P.ink, 85); }
+  yield;
+  // rock fills
+  for (const pts of polys) {
+    yield;
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    for (let y = Math.min(...ys) - 2; y <= Math.max(...ys) + 2; y++) for (let x = Math.min(...xs) - 2; x <= Math.max(...xs) + 2; x++) {
+      if (!inPoly(x, y, pts)) continue;
+      const n = fbm(x * .22, y * .22);
+      let c = n > .62 ? P.rock[2] : n > .4 ? P.rock[1] : P.rock[0];
+      if (inPoly(x + 2, y + 2, pts) && !inPoly(x - 2, y - 2, pts)) c = P.rock[2];
+      if (fbm(x * .3 + 5, y * .3) > .6 && y < Math.max(...ys) - 6) c = P.moss;
+      set(x, y, c);
+    }
+    walk([...pts, pts[0]], (x, y) => disk(x, y, 2, P.rock[0], 255));
+    walk([...pts, pts[0]], (x, y, nx, ny) => set(x + nx * .8, y + ny * .8, P.rock[1]));
+  }
+  yield;
+  // apron: wooden boards under the inlanes, where thumbs rest
+  for (const pts of APRON) {
+    yield;
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    for (let y = Math.min(...ys); y <= Math.max(...ys); y++) for (let x = Math.min(...xs); x <= Math.max(...xs); x++) {
+      if (!inPoly(x, y, pts)) continue;
+      const row = Math.floor((y + 2) / 7), seam = (y + 2) % 7 === 0, joint = ((x + row * 23) % 41) === 0;
+      const n = fbm(x * .08 + row * 3.1, y * .6);
+      let c = seam || joint ? P.wood[0] : n > .62 ? P.wood[2] : P.wood[1];
+      if (!seam && (y + 2) % 7 === 1 && hash2(x, y) < .5) c = P.wood[2];
+      if (!inPoly(x - 3, y - 3, pts) || !inPoly(x + 3, y + 3, pts)) c = P.wood[0];
+      set(x, y, c);
+    }
+  }
+  yield;
+  // logs: outline, body, highlight, knots
+  for (const s of strokes) walk(s.p, (x, y) => disk(x, y, s.r, P.wood[0], 255));
+  for (const s of strokes) walk(s.p, (x, y) => disk(x, y, s.r - 1, P.wood[1], 255));
+  for (const s of strokes) walk(s.p, (x, y, nx, ny, k) => { if (s.r >= 2) set(x + nx * (s.r - 1.6), y + ny * (s.r - 1.6), P.wood[2]); if (s.r >= 2 && k % 23 === 0) set(x - nx * .6, y - ny * .6, P.wood[0]); });
+  // stone caps on lane posts
+  for (const x of [80, 110, 140, 170]) { disk(x, 64, 2.5, P.rock[0], 255); disk(x, 64, 1.5, P.rock[1], 255); set(x - 1, 63, P.rock[2]); }
+  // gate
+  walk([[LANE_IN, 170], [TR, 156]], (x, y) => set(x, y, P.steel[1]));
+  const c = document.createElement('canvas'); c.width = SW; c.height = SH; c.getContext('2d').putImageData(B, 0, 0); return c;
+}
+
+/* small sprites drawn per palette */
+function canvasOf(w, h, fn) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); const img = x.createImageData(w, h); fn((px, py, col, a = 255) => { if (px < 0 || py < 0 || px >= w || py >= h) return; const i = (py * w + px) * 4; img.data[i] = col[0]; img.data[i + 1] = col[1]; img.data[i + 2] = col[2]; img.data[i + 3] = a; }); x.putImageData(img, 0, 0); return c; }
+function stumpBumper(P) {
+  return lit => canvasOf(25, 25, set => {
+    for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) {
+      const dx = x - 12, dy = y - 12, r = Math.hypot(dx, dy);
+      if (r > 11.4) continue;
+      let c;
+      if (r > 10.4) c = P.ink;
+      else if (r > 8.6) { c = lit ? P.lamp : P.bark; if (!lit && hash2(x, y + 9) < .3 && dy < 0) c = P.moss; if (!lit && dx + dy < -8) c = mix(P.bark, P.stumpL, .35); }
+      else { const ring = Math.floor((r + hash2(x, y) * .6) / 2.1) % 2; c = lit ? (ring ? P.flipL : P.lamp) : (ring ? P.stumpM : P.stumpL); if (r > 7.6) c = lit ? P.lamp : mix(P.stumpM, P.bark, .5); if (r < 1.3) c = lit ? P.lamp : P.bark; if (!lit && dx + dy < -6 && r < 8.6 && ring) c = P.stumpL; if (!lit && hash2(x * 5, y) < .05) c = P.bark; }
+      set(x, y, c);
+    }
+  });
+}
+function buildSprites(T, P) {
+  const S = {};
+  const bump = T.bumper(P); S.bump = bump(false); S.bumpLit = bump(true);
+  S.ball = canvasOf(11, 11, set => {
+    for (let y = 0; y < 11; y++) for (let x = 0; x < 11; x++) {
+      const dx = x - 5, dy = y - 5, r = Math.hypot(dx, dy); if (r > 5.3) continue;
+      let c = P.steel[1];
+      if (dx + dy > 3) c = P.steel[0];
+      if (dy > 2 && Math.abs(dx) < 4) c = P.ballRef;
+      if (dx + dy < -2) c = mix(P.steel[1], P.steel[2], .5);
+      if (r > 4.5) c = P.ink;
+      set(x, y, c);
+    }
+    set(3, 2, P.steel[2]); set(2, 3, P.steel[2]); set(3, 3, P.steel[2]); set(4, 2, P.steel[2]);
+  });
+  S.shadow = canvasOf(11, 11, set => { for (let y = 0; y < 11; y++) for (let x = 0; x < 11; x++) if (Math.hypot(x - 5, y - 5) <= 5) set(x, y, P.ink, 90); });
+  const star = lit => canvasOf(9, 9, set => {
+    const pat = ['....#....', '...###...', '#########', '.#######.', '..#####..', '..##.##..', '.##...##.', '.#.....#.', '.........'];
+    for (let y = 0; y < 9; y++) for (let x = 0; x < 9; x++) if (pat[y][x] === '#') set(x, y, lit ? (y < 3 ? P.flipL : P.lamp) : P.lampOff);
+  });
+  S.star = star(false); S.starLit = star(true);
+  const cloud = (w, h, seed) => canvasOf(w, h, set => {
+    const r = mulberry32(seed), blobs = [];
+    for (let i = 0; i < 6; i++) blobs.push([w * (.18 + r() * .64), h * (.45 + r() * .3), h * (.25 + r() * .25)]);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let inside = false, top = false;
+      for (const [bx, by, br] of blobs) { if ((x - bx) ** 2 + (y - by) ** 2 <= br * br) inside = true; }
+      if (!inside || y > h * .78) continue;
+      for (const [bx, by, br] of blobs) { if ((x - bx) ** 2 + (y + 2 - by) ** 2 <= br * br) top = true; }
+      set(x, y, y > h * .62 || !top ? P.cloudS : P.cloud);
+    }
+  });
+  S.clouds = [cloud(34, 14, 3), cloud(24, 10, 8), cloud(44, 16, 12)];
+  return S;
+}
+
+/* ---------------- pixel font (5x7) ---------------- */
+const GLYPHS = {
+  A: '.###. #...# #...# ##### #...# #...# #...#', B: '####. #...# #...# ####. #...# #...# ####.', C: '.###. #...# #.... #.... #.... #...# .###.',
+  D: '####. #...# #...# #...# #...# #...# ####.', E: '##### #.... #.... ####. #.... #.... #####', F: '##### #.... #.... ####. #.... #.... #....',
+  G: '.###. #...# #.... #.### #...# #...# .####', H: '#...# #...# #...# ##### #...# #...# #...#', I: '.###. ..#.. ..#.. ..#.. ..#.. ..#.. .###.',
+  J: '..### ...#. ...#. ...#. ...#. #..#. .##..', K: '#...# #..#. #.#.. ##... #.#.. #..#. #...#', L: '#.... #.... #.... #.... #.... #.... #####',
+  M: '#...# ##.## #.#.# #.#.# #...# #...# #...#', N: '#...# #...# ##..# #.#.# #..## #...# #...#', O: '.###. #...# #...# #...# #...# #...# .###.',
+  P: '####. #...# #...# ####. #.... #.... #....', Q: '.###. #...# #...# #...# #.#.# #..#. .##.#', R: '####. #...# #...# ####. #.#.. #..#. #...#',
+  S: '.#### #.... #.... .###. ....# ....# ####.', T: '##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..', U: '#...# #...# #...# #...# #...# #...# .###.',
+  V: '#...# #...# #...# #...# #...# .#.#. ..#..', W: '#...# #...# #...# #.#.# #.#.# #.#.# .#.#.', X: '#...# #...# .#.#. ..#.. .#.#. #...# #...#',
+  Y: '#...# #...# .#.#. ..#.. ..#.. ..#.. ..#..', Z: '##### ....# ...#. ..#.. .#... #.... #####',
+  0: '.###. #...# #..## #.#.# ##..# #...# .###.', 1: '..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.', 2: '.###. #...# ....# ...#. ..#.. .#... #####',
+  3: '####. ....# ....# .###. ....# ....# ####.', 4: '...#. ..##. .#.#. #..#. ##### ...#. ...#.', 5: '##### #.... ####. ....# ....# #...# .###.',
+  6: '..##. .#... #.... ####. #...# #...# .###.', 7: '##### ....# ...#. ..#.. .#... .#... .#...', 8: '.###. #...# #...# .###. #...# #...# .###.',
+  9: '.###. #...# #...# .#### ....# ...#. .##..', '!': '..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#..', ':': '..... ..#.. ..#.. ..... ..#.. ..#.. .....',
+  '+': '..... ..#.. ..#.. ##### ..#.. ..#.. .....', 'x': '..... ..... #...# .#.#. ..#.. .#.#. #...#', ',': '..... ..... ..... ..... ..... ..#.. .#...',
+  '-': '..... ..... ..... ##### ..... ..... .....', '.': '..... ..... ..... ..... ..... ..... ..#..',
+};
+for (const k in GLYPHS) GLYPHS[k] = GLYPHS[k].split(' ');
+const textCache = new Map();
+function textImg(str, col, ink) {
+  const key = str + '|' + col + '|' + ink;
+  let c = textCache.get(key); if (c) return c;
+  if (textCache.size > 400) textCache.clear();
+  let w = 2; for (const ch of str) w += ch === ' ' ? 4 : 6;
+  c = document.createElement('canvas'); c.width = w; c.height = 9;
+  const x = c.getContext('2d'), pts = [];
+  let cx = 1;
+  for (const ch of str) { const g = GLYPHS[ch.toUpperCase()] || GLYPHS[ch]; if (ch === ' ' || !g) { cx += 4; continue; } for (let r = 0; r < 7; r++) for (let q = 0; q < 5; q++) if (g[r][q] === '#') pts.push([cx + q, 1 + r]); cx += 6; }
+  x.fillStyle = ink; for (const [a, b] of pts) x.fillRect(a - 1, b - 1, 3, 3);
+  x.fillStyle = col; for (const [a, b] of pts) x.fillRect(a, b, 1, 1);
+  textCache.set(key, c); return c;
+}
+function drawText(g, str, x, y, col, ink, scale = 1, align = 'left') {
+  const im = textImg(str, col, ink); let dx = x;
+  if (align === 'center') dx = x - (im.width * scale) / 2; else if (align === 'right') dx = x - im.width * scale;
+  g.drawImage(im, Math.round(dx), Math.round(y), im.width * scale, im.height * scale);
+}
+
+/* ---------------- sound (synthesized) ---------------- */
+let AC = null, master = null, noiseBuf = null, rollSrc = null, rollF = null, rollG = null, contactT = 0, muted = lsGet('trailhead-muted') === '1';
+function audioOn() {
+  if (!AC) {
+    try {
+      AC = new (window.AudioContext || window.webkitAudioContext)();
+      master = AC.createGain(); master.gain.value = 0.55; master.connect(AC.destination);
+      noiseBuf = AC.createBuffer(1, AC.sampleRate * 0.6, AC.sampleRate); const ch = noiseBuf.getChannelData(0); for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+      // a steady low rumble while the ball rolls on the table
+      rollSrc = AC.createBufferSource(); rollSrc.buffer = noiseBuf; rollSrc.loop = true;
+      rollF = AC.createBiquadFilter(); rollF.type = 'lowpass'; rollF.frequency.value = 160; rollF.Q.value = 3;
+      rollG = AC.createGain(); rollG.gain.value = 0; rollSrc.connect(rollF).connect(rollG).connect(master); rollSrc.start();
+    } catch (_) { AC = null; }
+  }
+  if (AC && AC.state === 'suspended') AC.resume();
+}
+function tone(f0, f1, dur, type, vol, delay = 0) {
+  if (!AC || muted) return; const t = AC.currentTime + delay;
+  const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); o.connect(g).connect(master); o.start(t); o.stop(t + dur + .02);
+}
+function noise(dur, vol, type, f0, f1 = f0, q = 1, delay = 0) {
+  if (!AC || muted) return; const t = AC.currentTime + delay;
+  const s = AC.createBufferSource(); s.buffer = noiseBuf; const f = AC.createBiquadFilter(); f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+  const g = AC.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+  s.connect(f).connect(g).connect(master); s.start(t, Math.random() * .3); s.stop(t + dur + .02);
+}
+const SFX = {
+  flip() { noise(.03, .16, 'highpass', 2200); noise(.06, .3, 'lowpass', 500, 120); tone(110, 45, .08, 'sine', .42); },
+  flipBack() { tone(90, 55, .05, 'sine', .14); },
+  bumper(i) { const f = T().notes[i % 3]; tone(f * 1.5, f * .6, .14, 'square', .09); tone(f, f * .5, .2, 'triangle', .22); noise(.02, .25, 'bandpass', 3000); },
+  sling() { noise(.05, .3, 'bandpass', 1200, 600, 2); tone(220, 110, .07, 'sine', .3); },
+  drop() { tone(330, 180, .08, 'square', .1); noise(.04, .2, 'lowpass', 900); },
+  stand() { tone(880, 880, .06, 'square', .08); tone(1320, 1320, .05, 'triangle', .1, .03); },
+  lane() { [784, 988, 1175].forEach((f, i) => tone(f, f, .12, 'triangle', .14, i * .05)); },
+  skill() { [659, 784, 988, 1319, 1568].forEach((f, i) => tone(f, f, .16, 'square', .07, i * .06)); },
+  tod() { [523, 659, 784, 1047, 1319].forEach((f, i) => { tone(f, f, .3, 'triangle', .14, i * .08); tone(f * 2, f * 2, .2, 'sine', .05, i * .08 + .04); }); },
+  splash() { noise(.35, .32, 'lowpass', 2400, 300); tone(300, 120, .2, 'sine', .15); },
+  eject() { noise(.12, .25, 'bandpass', 600, 1800, 1.5); tone(180, 360, .1, 'square', .06); },
+  jackpot() { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, f, .18, 'square', .08, i * .09)); tone(130, 65, .6, 'sine', .3); },
+  launch(p) { tone(160 + p * 120, 520 + p * 500, .18, 'triangle', .2); noise(.08, .2, 'highpass', 1500); },
+  charge() { tone(90, 70, .04, 'sine', .08); },
+  drain() { [392, 330, 262, 196].forEach((f, i) => tone(f, f * .97, .2, 'triangle', .14, i * .14)); noise(.3, .18, 'lowpass', 1500, 200, 1, .05); },
+  saved() { [784, 1047].forEach((f, i) => tone(f, f, .14, 'triangle', .14, i * .08)); },
+  tick(v) { tone(260, 110, .06, 'triangle', .22 * v); noise(.05, .2 * v, 'lowpass', 900, 200); },
+  thock(v) { tone(150, 55, .09, 'sine', .4 * v); noise(.05, .22 * v, 'lowpass', 700, 150); },
+  multi() { [659, 880, 1109].forEach((f, i) => tone(f, f, .16, 'square', .08, i * .07)); },
+  bird() { const n = 2 + (Math.random() * 3 | 0), b = 2400 + Math.random() * 1200; for (let i = 0; i < n; i++) tone(b, b * 1.35, .07, 'sine', .025, i * .11); },
+  cricket() { for (let i = 0; i < 4; i++) tone(4400, 4300, .025, 'sine', .012, i * .05); },
+  hawk() { tone(2900, 1700, .55, 'sawtooth', .012); tone(2800, 1650, .55, 'triangle', .03); },
+  coyote() { tone(430, 860, .45, 'sine', .035); tone(860, 640, .8, 'sine', .03, .42); tone(1300, 900, .5, 'sine', .008, .5); },
+};
+function updateRoll(dt) {
+  contactT -= dt;
+  if (!rollG) return;
+  const sp = Math.hypot(ball.vx, ball.vy), on = !muted && !G.paused && G.mode === 'play' && !G.held && contactT > 0;
+  const v = on ? Math.min(1, sp / 700) : 0, t = AC.currentTime;
+  rollG.gain.setTargetAtTime(v * v * .5 + (on ? .02 : 0), t, .04);
+  rollF.frequency.setTargetAtTime(110 + v * 260, t, .05);
+}
+let buzzOn = lsGet('trailhead-buzz') !== '0', buzzUntil = 0, buzzSent = 0, buzzBlocked = 0;
+// short buzzes scaled by how hard something was hit; a stronger hit can cut into a weaker one
+function vibrate(ms) {
+  // phones barely feel pulses under ~30ms, so every hit gets at least that, harder hits longer
+  if (!buzzOn || G.paused) return; ms = Math.min(90, 30 + Math.round(ms * 1.5));
+  const now = performance.now(); if (now < buzzUntil && ms < 50) return;
+  // count what the browser accepts or refuses, shown in the pause menu to tell a blocked page from a weak buzz
+  try { if (navigator.vibrate && navigator.vibrate(ms)) { buzzUntil = now + ms + 25; buzzSent++; } else buzzBlocked++; } catch (_) { buzzBlocked++; }
+}
+
+/* ---------------- canvas & sizing ---------------- */
+const cv = $('#cv'), cg = cv.getContext('2d', { alpha: false });
+const wc = document.createElement('canvas'), wg = wc.getContext('2d', { alpha: false });
+const upc = document.createElement('canvas'), ug = upc.getContext('2d', { alpha: false });
+let g = wg;
+let vw = 240, vh = 400, scale = 1, safeTop = 0, dpr = 1;
+let viewW = 240, viewH = 400, safeL = 0, safeR = 0;
+let devW = 480, devH = 800, zoom = 1, zClose = 1, zWide = 1, zf = 0;
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  devW = Math.max(1, Math.round(innerWidth * dpr)); devH = Math.max(1, Math.round(innerHeight * dpr));
+  const side = innerWidth > innerHeight;
+  // close-up: the table fills the width (sideways keeps at least 200 rows of table in view);
+  // sideways the camera pulls back a little while the ball is up top
+  zClose = side ? Math.min(devW / 480, devH / 200) : devW / 470;
+  if (side) zClose *= 0.92;          // a touch wider than the table, fixed: the camera only moves up and down
+  zWide = zClose;
+  scale = Math.max(1, Math.round(zClose));
+  vw = Math.floor(devW / scale); vh = Math.floor(devH / scale);
+  cv.width = devW; cv.height = devH;
+  cv.style.width = (devW / dpr) + 'px'; cv.style.height = (devH / dpr) + 'px';
+  wc.width = Math.ceil(devW / zWide) + 2; wc.height = Math.ceil(devH / zWide) + 2;
+  upc.width = devW + wc.width + 16; upc.height = devH + wc.height + 16;
+  setZoom();
+  const sEl = $('#safe'); safeTop = Math.ceil((parseFloat(getComputedStyle(sEl).paddingTop) || 0) * dpr / scale);
+  const xEl = $('#safeX'), cs = xEl && getComputedStyle(xEl);
+  safeL = cs ? Math.ceil((parseFloat(cs.paddingLeft) || 0) * dpr / scale) : 0; safeR = cs ? Math.ceil((parseFloat(cs.paddingRight) || 0) * dpr / scale) : 0;
+}
+function setZoom() {
+  zoom = zWide + (zClose - zWide) * zf;
+  if (Math.abs(zoom - Math.round(zoom)) < 0.015) zoom = Math.round(zoom);   // settle on whole pixels when close
+  viewW = Math.min(wc.width, Math.ceil(devW / zoom)); viewH = Math.min(wc.height, Math.ceil(devH / zoom));
+}
+addEventListener('resize', resize);
+resize();
+
+/* ---------------- scenes per theme and time of day (built lazily) ---------------- */
+const sceneCache = THEMES.map(() => [null, null, null, null]);
+function sceneFor(i) { const c = sceneCache[TI]; if (!c[i]) c[i] = buildScene(T(), T().pal[i]); return c[i]; }
+sceneFor(0);
+// build the rest in small slices so the screen stays smooth: this theme's other times of day first, then the other themes
+let warmGen = null, warmKey = null;
+function warmSlice(budgetMs) {
+  const end = performance.now() + budgetMs;
+  while (performance.now() < end) {
+    if (!warmGen) {
+      let next = null;
+      for (let ti = 0; ti < THEMES.length && !next; ti++) if (!sceneCache[ti][0]) next = [ti, 0];
+      for (let k = 0; k < 4 && !next; k++) if (!sceneCache[TI][k]) next = [TI, k];
+      for (let ti = 0; ti < THEMES.length && !next; ti++) for (let k = 0; k < 4 && !next; k++) if (!sceneCache[ti][k]) next = [ti, k];
+      if (!next) return;
+      warmKey = next; warmGen = buildSceneGen(THEMES[next[0]], THEMES[next[0]].pal[next[1]]);
+    }
+    const r = warmGen.next();
+    if (r.done) { const [ti, k] = warmKey; if (!sceneCache[ti][k]) sceneCache[ti][k] = r.value; warmGen = null; }
+  }
+}
+const dissolve = [];
+for (let k = 0; k <= 16; k++) dissolve.push(canvasOf(4, 4, set => { for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (BAYER[y][x] < k) set(x, y, [0, 0, 0]); }));
+const tmp = document.createElement('canvas'), tg = tmp.getContext('2d');
+
+/* ---------------- game state ---------------- */
+const ball = { x: 338, y: 581, vx: 0, vy: 0, trail: [] };
+const G = {
+  mode: 'title', paused: false, score: 0, best: +(lsGet('trailhead-best-' + T().id) || 0), ballNo: 1, balls: 3, mult: 1, level: 1, tod: 0,
+  lanes: [0, 0, 0], laneIn: [0, 0, 0], skill: -1, skillT: 0, caveLit: false, jackpot: 25000, owl: [0, 0, 0], owlBlink: 0, foxReset: 0,
+  saveT: 0, saveUsed: false, drainT: 0, held: false, holdT: 0, caveCool: 0, charge: 0, plVis: 0, autoT: 0, stillT: 0, time: 0,
+};
+let todShown = 0, trans = null;      // dissolve between times of day
+let cam = { x: 0, y: 300 }, shakeA = 0, hitStop = 0, flashT = 0;
+const parts = [], floats = [], banners = [];
+const slingFlash = [0, 0], slingCool = [0, 0];
+
+function setTod(i) { if (i === todShown) return; sceneFor(i); trans = { from: todShown, to: i, t: 0 }; todShown = i; }
+function banner(text, col = 'lamp', dur = 1.6) { banners.push({ text, col, t: dur, d: dur }); if (banners.length > 3) banners.shift(); }
+function addScore(n, x, y, show = true) { const v = n * G.mult; G.score += v; if (show) floats.push({ x, y, t: .9, s: '+' + v.toLocaleString('en-US') }); }
+function shake(a) { if (!reduceMotion) shakeA = Math.max(shakeA, a * .6); }
+function burst(x, y, n, cols, sp = 60, grav = 0, life = .5) { for (let i = 0; i < n && parts.length < 320; i++) { const a = Math.random() * Math.PI * 2, s = sp * (.4 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, g: grav, t: life * (.6 + Math.random() * .6), c: cols[(Math.random() * cols.length) | 0], sway: 0 }); } }
+const P = () => T().pal[todShown];
+
+function resetTable() {
+  G.score = 0; G.ballNo = 1; G.mult = 1; G.level = 1; G.tod = 0; G.lanes = [0, 0, 0]; G.caveLit = false; G.jackpot = 25000; G.owl = [0, 0, 0];
+  DROPS.forEach(d => { d.s.on = true; d.fall = 0; }); G.foxReset = 0; setTod(0); trans = null;
+}
+function newBall(auto = false) {
+  ball.x = 338; ball.y = 580; ball.vx = 0; ball.vy = 0; ball.trail.length = 0;
+  G.mode = 'plunger'; G.charge = 0; G.held = false; G.stillT = 0;
+  if (!auto) { G.saveUsed = false; G.skill = (Math.random() * 3) | 0; G.skillT = 0; }
+  G.autoT = auto ? .7 : 0;
+}
+function startGame() { resetTable(); newBall(); show(null); G.paused = false; }
+// the middle of the meter is a wide sweet zone that drops the ball into the star lanes
+const ZONE = [0.4, 0.66];
+function launchSpeed(p) {
+  if (p < ZONE[0]) return 600 + (888 - 600) * p / ZONE[0];
+  if (p <= ZONE[1]) return 888 + (982 - 888) * (p - ZONE[0]) / (ZONE[1] - ZONE[0]);
+  return 982 + (1300 - 982) * (p - ZONE[1]) / (1 - ZONE[1]);
+}
+function launch(p) {
+  if (!(ball.x > LANE_IN + 1 && ball.y > 560)) { G.charge = 0; return; }
+  ball.vy = -launchSpeed(p); ball.vx = 0; G.plVis = G.charge * 14; G.charge = 0;
+  G.mode = 'play'; SFX.launch(p); shake(1); vibrate(10 + 20 * p);
+  if (!G.saveUsed && G.saveT <= 0) G.saveT = 8;
+  if (G.skill >= 0) G.skillT = 4;
+}
+function advanceTod() {
+  G.tod = (G.tod + 1) % 4; G.level = Math.min(9, G.level + 1);
+  addScore(2500 * G.level, 125, 90);
+  banner(T().pal[G.tod].name, 'lamp', 2); SFX.tod(); setTod(G.tod); flashT = .25; shake(2);
+}
+function setTheme(i) {
+  i = ((i % THEMES.length) + THEMES.length) % THEMES.length;
+  if (i === TI) return;
+  TI = i; lsSet('trailhead-theme', String(i));
+  sceneFor(0); todShown = 0; trans = null; G.tod = 0; G.time = 0; birds = []; tumble = null;
+  G.best = +(lsGet('trailhead-best-' + T().id) || 0);
+  refreshTitle();
+}
+function gameOver() {
+  G.mode = 'over';
+  const isBest = G.score > G.best; if (isBest) { G.best = G.score; lsSet('trailhead-best-' + T().id, String(G.best)); }
+  $('#finalScore').textContent = G.score.toLocaleString('en-US'); $('#finalBest').textContent = G.best.toLocaleString('en-US');
+  $('#overHead').textContent = isBest ? 'New best score' : 'That was your last ball';
+  setTimeout(() => show('over'), 900);
+}
+
+/* ---------------- input ---------------- */
+const keys = { L: false, R: false, P: false };
+const ptrs = new Map();
+let inL = false, inR = false, inP = false, prevL = false, prevR = false;
+const KEYMAP = { ArrowLeft: 'L', KeyZ: 'L', ShiftLeft: 'L', KeyA: 'L', ArrowRight: 'R', KeyM: 'R', Slash: 'R', ShiftRight: 'R', KeyL: 'R', Space: 'P', ArrowDown: 'P', Enter: 'P' };
+addEventListener('keydown', e => {
+  audioOn();
+  if (e.code === 'KeyP' || e.code === 'Escape') { if (G.mode === 'plunger' || G.mode === 'play' || G.mode === 'drain') togglePause(); return; }
+  if (e.code === 'KeyT' && !$('#title').hidden) { setTheme(TI + 1); return; }
+  if (e.code === 'KeyF') { goFullscreen(); return; }
+  const a = KEYMAP[e.code]; if (!a) return;
+  if (!$('#title').hidden || !$('#over').hidden) { if (a === 'P' && e.code !== 'Enter') { e.preventDefault(); startGame(); } return; }
+  e.preventDefault(); keys[a] = true;
+});
+addEventListener('keyup', e => { const a = KEYMAP[e.code]; if (a) keys[a] = false; });
+addEventListener('blur', () => { keys.L = keys.R = keys.P = false; ptrs.clear(); });
+function pauseHit(cx, cy) { const r = cv.getBoundingClientRect(); const x = (cx - r.left) / r.width * vw, y = (cy - r.top) / r.height * vh; return x > vw - safeR - 26 && y < safeTop + 20; }
+const stage = $('#stage');
+stage.addEventListener('pointerdown', e => {
+  audioOn(); e.preventDefault();
+  if (G.mode === 'title' || G.mode === 'over' || G.paused) return;
+  if (pauseHit(e.clientX, e.clientY)) { togglePause(); return; }
+  try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  ptrs.set(e.pointerId, e.clientX < innerWidth / 2 ? 'L' : 'R');
+});
+const ptrUp = e => ptrs.delete(e.pointerId);
+stage.addEventListener('pointerup', ptrUp); stage.addEventListener('pointercancel', ptrUp); stage.addEventListener('lostpointercapture', ptrUp);
+stage.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('visibilitychange', () => { if (document.hidden && (G.mode === 'play' || G.mode === 'plunger') && !G.paused) togglePause(); });
+
+function readInput() {
+  let pl = false, pr = false;
+  for (const s of ptrs.values()) { if (s === 'L') pl = true; else pr = true; }
+  if (G.mode === 'plunger') { inP = keys.P || pl || pr; inL = keys.L; inR = keys.R; }
+  else { inP = keys.P; inL = keys.L || pl; inR = keys.R || pr; }
+  if (G.mode !== 'play' && G.mode !== 'plunger') { inL = inR = false; }
+}
+
+/* ---------------- physics ---------------- */
+function resolve(nx, ny, pen, e, svx, svy, fr) {
+  ball.x += nx * pen; ball.y += ny * pen;
+  const rvx = ball.vx - svx, rvy = ball.vy - svy, vn = rvx * nx + rvy * ny;
+  if (vn < 0) {
+    ball.vx -= (1 + e) * vn * nx; ball.vy -= (1 + e) * vn * ny;
+    const tvx = rvx - vn * nx, tvy = rvy - vn * ny; ball.vx -= tvx * fr; ball.vy -= tvy * fr;
+  }
+  return vn;
+}
+function physStep(dt) {
+  for (const f of FLIP) {
+    const pressed = f.side ? inR : inL, target = pressed ? f.up : f.rest, sp = pressed ? 34 : 22, prev = f.a;
+    const dir = Math.sign(target - f.a); f.a += dir * sp * dt; if ((target - f.a) * dir < 0) f.a = target; f.w = (f.a - prev) / dt;
+  }
+  if (G.held || G.mode === 'drain' || G.mode === 'title' || G.mode === 'over') return;
+  ball.vy += GRAV * dt;
+  const damp = 1 - 0.06 * dt; ball.vx *= damp; ball.vy *= damp;
+  ball.x += ball.vx * dt; ball.y += ball.vy * dt;
+  const bx = ball.x, by = ball.y;
+  for (const s of segs) {
+    if (!s.on || bx < s.x0 || bx > s.x1 || by < s.y0 || by > s.y1) continue;
+    let t = ((ball.x - s.ax) * s.dx + (ball.y - s.ay) * s.dy) / s.L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const qx = s.ax + s.dx * t, qy = s.ay + s.dy * t, ex = ball.x - qx, ey = ball.y - qy, d2 = ex * ex + ey * ey, R = BR + s.t;
+    if (d2 >= R * R) continue;
+    if (s.oneway && (ball.vx * s.nx + ball.vy * s.ny >= 0 || (ball.x - s.ax) * s.nx + (ball.y - s.ay) * s.ny < 0)) continue;
+    const d = Math.sqrt(d2) || 1e-4, nx = ex / d, ny = ey / d;
+    const vn = resolve(nx, ny, R - d, s.e, 0, 0, .0015); contactT = .05;
+    onSeg(s, vn, nx, ny);
+  }
+  for (const c of circs) {
+    const ex = ball.x - c.x, ey = ball.y - c.y, d2 = ex * ex + ey * ey, R = BR + c.r;
+    if (d2 >= R * R) continue;
+    const d = Math.sqrt(d2) || 1e-4, nx = ex / d, ny = ey / d;
+    const vn = resolve(nx, ny, R - d, c.e, 0, 0, .0015);
+    if (c.kind === 'bumper') onBumper(c.id, vn, nx, ny);
+  }
+  for (const f of FLIP) {
+    const ca = Math.cos(f.a), sa = Math.sin(f.a), tx = f.px + ca * f.len, ty = f.py + sa * f.len;
+    const dx = tx - f.px, dy = ty - f.py;
+    let t = ((ball.x - f.px) * dx + (ball.y - f.py) * dy) / (f.len * f.len); t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const r = f.r1 + (f.r2 - f.r1) * t, qx = f.px + dx * t, qy = f.py + dy * t, ex = ball.x - qx, ey = ball.y - qy, d2 = ex * ex + ey * ey, R = BR + r;
+    if (d2 >= R * R) continue;
+    const d = Math.sqrt(d2) || 1e-4, nx = ex / d, ny = ey / d, cx = qx + nx * r, cy = qy + ny * r;
+    const svx = -f.w * (cy - f.py), svy = f.w * (cx - f.px);
+    const vn = resolve(nx, ny, R - d, .24, svx, svy, .004);
+    if (vn < -40) contactT = .05;
+    if (vn < -420 && Math.abs(f.w) > 1) { SFX.thock(Math.min(1, -vn / 1200)); vibrate(6 + 14 * Math.min(1, -vn / 1200)); burst(cx, cy, 4, [P().flipL, P().lamp], 50, 0, .25); if (vn < -800) hitStop = Math.max(hitStop, .012); }
+  }
+  const sp2 = ball.vx * ball.vx + ball.vy * ball.vy;
+  if (sp2 > MAXV * MAXV) { const k = MAXV / Math.sqrt(sp2); ball.vx *= k; ball.vy *= k; }
+  // sensors
+  for (let i = 0; i < 3; i++) { const inside = Math.abs(ball.x - LANE_X[i]) < 11 && Math.abs(ball.y - LANE_Y) < 7; if (inside && !G.laneIn[i]) laneHit(i); G.laneIn[i] = inside; }
+  if (!G.held && G.caveCool <= 0 && Math.hypot(ball.x - CAVE.x, ball.y - CAVE.y) < 6.5 && sp2 < 700 * 700) caveCatch();
+}
+function onSeg(s, vn, nx, ny) {
+  if (s.kind === 'sling') {
+    if (vn < -30 && slingCool[s.id] <= 0) {
+      ball.vx += nx * 340; ball.vy += ny * 340; slingFlash[s.id] = .14; slingCool[s.id] = .08;
+      addScore(30, ball.x, ball.y - 8, false); SFX.sling(); shake(1.2); hitStop = Math.max(hitStop, .016);
+      burst(ball.x - nx * 5, ball.y - ny * 5, 6, [P().moss, P().rubberL, P().flowers[1]], 70, 0, .35); vibrate(8);
+    }
+  } else if (s.kind === 'drop') {
+    if (vn < -15) {
+      const dd = DROPS[s.id]; s.on = false; dd.fall = .2; addScore(750, dd.cx, dd.cy - 8); SFX.drop(); shake(1); vibrate(14);
+      burst(dd.cx, dd.cy, 8, [P().rock[1], P().rock[2], P().path], 50, 120, .45);
+      if (DROPS.every(d => !d.s.on)) { addScore(5000, 190, 220); G.caveLit = true; banner('JACKPOT LIT'); SFX.multi(); G.foxReset = 1.6; }
+    }
+  } else if (s.kind === 'stand') {
+    const st = STANDS[s.id];
+    if (vn < -40 && st.cool <= 0) {
+      st.cool = .25; st.flash = .2; SFX.stand(); vibrate(10); addScore(G.owl[s.id] ? 100 : 500, 22, st.y - 6);
+      G.owl[s.id] = 1; burst(14, st.y, 5, [P().lamp, P().flipL], 50, 0, .3);
+      if (G.owl.every(v => v)) { G.mult = Math.min(5, G.mult + 1); banner('MULTIPLIER x' + G.mult); SFX.multi(); G.owlBlink = 1; }
+    }
+  } else if (vn < -280) { const v = Math.min(1, -vn / 1100); SFX.tick(v); if (v > .4) vibrate(4 + 12 * v); }
+}
+function onBumper(i, vn, nx, ny) {
+  const b = BUMPERS[i];
+  // active kick: always leave with real speed
+  const out = ball.vx * nx + ball.vy * ny, want = 420;
+  if (out < want) { ball.vx += nx * (want - out); ball.vy += ny * (want - out); }
+  if (b.cool > 0) return;
+  b.cool = .06; b.flash = .12; hitStop = Math.max(hitStop, .03); shake(2.2); vibrate(18);
+  addScore(100 * G.level, b.x, b.y - 14); SFX.bumper(i);
+  burst(b.x + nx * 11, b.y + ny * 11, 10, [P().lamp, P().flipL, P().moss, P().flowers[2]], 90, 0, .45);
+  b.ring = 1;
+}
+function laneHit(i) {
+  if (G.mode !== 'play') return;
+  if (G.skillT > 0 && i === G.skill) { addScore(10000, LANE_X[i], LANE_Y - 10); banner('SKILL SHOT'); SFX.skill(); flashT = .2; G.skill = -1; }
+  if (!G.lanes[i]) { G.lanes[i] = 1; addScore(500, LANE_X[i], LANE_Y - 8); SFX.lane(); burst(LANE_X[i], LANE_Y, 8, [P().lamp, P().flipL], 50, 0, .4); }
+  else addScore(100, LANE_X[i], LANE_Y - 8, false);
+  if (G.lanes.every(v => v)) { G.lanes = [0, 0, 0]; advanceTod(); }
+}
+function caveCatch() {
+  G.held = true; G.holdT = 1.15; ball.vx = ball.vy = 0; ball.x = CAVE.x; ball.y = CAVE.y;
+  SFX.splash(); burst(CAVE.x, CAVE.y, 18, T().caveFx(P()), 80, 160, .6); shake(1.5);
+  if (G.caveLit) {
+    addScore(G.jackpot, CAVE.x + 30, CAVE.y - 12); banner('JACKPOT ' + (G.jackpot * G.mult).toLocaleString('en-US'), 'lamp', 2.2);
+    G.jackpot += 15000; G.caveLit = false; SFX.jackpot(); flashT = .35; shake(4); hitStop = .08; vibrate(30);
+  } else { addScore(2500, CAVE.x + 26, CAVE.y - 12); banner(T().cave, 'flipL', 1.2); }
+}
+
+/* ---------------- update ---------------- */
+let ambientT = 3;
+function update(dt) {
+  G.time += dt;
+  readInput();
+  if (G.mode === 'play') {
+    if (inL && !prevL) { SFX.flip(); vibrate(6); G.lanes = [G.lanes[1], G.lanes[2], G.lanes[0]]; }
+    if (inR && !prevR) { SFX.flip(); vibrate(6); G.lanes = [G.lanes[2], G.lanes[0], G.lanes[1]]; }
+    if (!inL && prevL || !inR && prevR) SFX.flipBack();
+  } else if (G.mode === 'plunger') {
+    if (inL && !prevL || inR && !prevR) SFX.flip();
+  }
+  prevL = inL; prevR = inR;
+
+  if (hitStop > 0) { hitStop -= dt; }
+  else {
+    if (G.mode === 'plunger') {
+      if (G.autoT > 0) { G.autoT -= dt; if (G.autoT <= 0) { G.charge = .66 + Math.random() * .08; launch(G.charge); } }
+      else if (inP) { const before = G.charge; G.charge = Math.min(1, G.charge + dt / .85); if (Math.floor(before * 6) !== Math.floor(G.charge * 6)) SFX.charge(); }
+      else if (G.charge > 0) launch(G.charge);
+    }
+    const ply = 588 + (G.mode === 'plunger' ? G.charge * 14 : 0);
+    plSeg.ay = plSeg.by = ply; plSeg.y0 = ply - 9; plSeg.y1 = ply + 9;
+    for (let i = 0; i < SUB; i++) physStep(DT);
+    ball.trail.push(ball.x, ball.y); if (ball.trail.length > 8) ball.trail.splice(0, 2);
+  }
+  G.plVis = Math.max(0, G.plVis - dt * 140);
+  // timers
+  for (const b of BUMPERS) { b.flash -= dt; b.cool -= dt; if (b.ring > 0) b.ring -= dt * 4; }
+  for (let i = 0; i < 2; i++) { slingFlash[i] -= dt; slingCool[i] -= dt; }
+  for (const s of STANDS) { s.cool -= dt; s.flash -= dt; }
+  for (const d of DROPS) d.fall = Math.max(0, d.fall - dt);
+  if (G.owlBlink > 0) { G.owlBlink -= dt; if (G.owlBlink <= 0) G.owl = [0, 0, 0]; }
+  if (G.foxReset > 0) { G.foxReset -= dt; if (G.foxReset <= 0) { DROPS.forEach(d => d.s.on = true); SFX.drop(); } }
+  if (G.skillT > 0) { G.skillT -= dt; if (G.skillT <= 0) G.skill = -1; }
+  G.caveCool -= dt;
+  if (G.held) { G.holdT -= dt; if (G.holdT <= 0) { G.held = false; G.caveCool = .6; const a = Math.atan2(250, 104) + (Math.random() - .5) * .12, s = 330 + Math.random() * 30; ball.vx = Math.cos(a) * s; ball.vy = Math.sin(a) * s; SFX.eject(); burst(CAVE.x, CAVE.y, 10, T().caveFx(P()), 70, 150, .5); } }
+  if (G.mode === 'play' || G.mode === 'plunger') {
+    if (G.saveT > 0 && G.mode === 'play') G.saveT -= dt;
+    if (G.mode === 'play' && ball.x > LANE_IN + 1 && ball.y > 560 && Math.abs(ball.vy) < 30) { G.mode = 'plunger'; G.charge = 0; }
+    if (ball.y > 616) {
+      if (G.saveT > 0 && !G.saveUsed) { G.saveUsed = true; G.saveT = 0; banner('BALL SAVED', 'flipL'); SFX.saved(); burst(ball.x, 612, 14, [P().shimmer, P().lake[0]], 70, 140, .6); newBall(true); }
+      else { G.mode = 'drain'; G.drainT = 1.5; G.saveT = 0; SFX.drain(); vibrate(60); burst(ball.x, 614, 22, [P().shimmer, P().lake[0], P().lake[1]], 90, 170, .8); shake(2); }
+    }
+    // unstick
+    const spd = Math.hypot(ball.vx, ball.vy);
+    if (G.mode === 'play' && !G.held && spd < 8 && !inL && !inR) { G.stillT += dt; if (G.stillT > 2.2) { ball.vx = (Math.random() - .5) * 160; ball.vy = -220; G.stillT = 0; shake(1.5); } } else G.stillT = 0;
+  }
+  if (G.mode === 'drain') { G.drainT -= dt; if (G.drainT <= 0) { G.ballNo++; if (G.ballNo > G.balls) gameOver(); else { newBall(); banner('BALL ' + G.ballNo, 'flipL', 1.2); } } }
+  if (G.mode === 'title' && G.time > 0) { const k = Math.floor(G.time / 9) % 4; if (sceneCache[TI][k]) setTod(k); }
+  // particles & floats
+  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.t -= dt; if (p.t <= 0) { parts.splice(i, 1); continue; } p.vy += p.g * dt; p.vx *= 1 - 2.5 * dt; p.vy *= 1 - (p.g ? .5 : 2.5) * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+  for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.t -= dt; f.y -= 16 * dt; if (f.t <= 0) floats.splice(i, 1); }
+  for (let i = banners.length - 1; i >= 0; i--) { if (i === 0) banners[0].t -= dt; if (banners[i].t <= 0) banners.splice(i, 1); }
+  shakeA *= Math.exp(-dt * 14); if (shakeA < .2) shakeA = 0;
+  flashT -= dt;
+  if (trans) { trans.t += dt / 1.3; if (trans.t >= 1) trans = null; }
+  // ambient life
+  ambientT -= dt;
+  if (ambientT <= 0 && (G.mode === 'play' || G.mode === 'plunger')) { ambientT = 4 + Math.random() * 7; T().ambient(todShown === 3); }
+  T().update(dt);
+  updateRoll(dt);
+  updateCamera(dt);
+}
+
+/* ---------------- camera ---------------- */
+const X_MIN = -200, X_MAX = 440, Y_MIN = -56, Y_MAX = 640;
+function updateCamera(dt) {
+  let tx, ty;
+  // zoom: wide while the ball is up among the scenery, close as it comes down to the flippers
+  let tz = 1;
+  if (G.mode === 'title' || G.mode === 'over') tz = 0;
+  else if (G.mode === 'plunger' || G.mode === 'drain') tz = 1;
+  else if (G.held) tz = .3;
+  else tz = clamp((ball.y - 250) / 190, 0, 1);
+  zf += (tz - zf) * (1 - Math.exp(-dt * 1.8));
+  setZoom();
+  if (G.mode === 'title' || G.mode === 'over') {
+    const span = Math.max(0, Y_MAX - Y_MIN - viewH);
+    ty = Y_MIN + (0.5 - 0.5 * Math.cos(G.time * 0.16)) * span; tx = 120 - viewW / 2;
+    cam.y += (ty - cam.y) * (1 - Math.exp(-dt * 2)); cam.x = tx;
+  } else {
+    // up and down only: a gentle lead in the direction the ball is moving
+    const look = clamp(ball.vy * 0.1, -viewH * .18, viewH * .08);
+    ty = ball.y - viewH * 0.5 + look;
+    if (G.mode === 'plunger') ty = Y_MAX - viewH;
+    if (G.held) ty = CAVE.y - viewH * .45;
+    cam.y += (ty - cam.y) * (1 - Math.exp(-dt * 4.5));
+    cam.x = 120 - viewW / 2;
+    const m = Math.min(40, viewH * .12);
+    if (ball.y - cam.y < m) cam.y = ball.y - m;
+    if (ball.y - cam.y > viewH - m) cam.y = ball.y - viewH + m;
+  }
+  if (viewW >= X_MAX - X_MIN) cam.x = (X_MIN + X_MAX) / 2 - viewW / 2; else cam.x = clamp(cam.x, X_MIN, X_MAX - viewW);
+  if (viewH >= Y_MAX - Y_MIN) cam.y = (Y_MIN + Y_MAX) / 2 - viewH / 2; else cam.y = clamp(cam.y, Y_MIN, Y_MAX - viewH);
+}
+
+/* ---------------- ambient sprites ---------------- */
+const CLOUDS = [{ x: 20, y: 8, k: 0, s: 3 }, { x: 150, y: -14, k: 2, s: 2.2 }, { x: 260, y: 22, k: 1, s: 3.6 }, { x: -60, y: -34, k: 1, s: 2.6 }, { x: 400, y: -6, k: 0, s: 2.8 }, { x: 560, y: 14, k: 2, s: 3.2 }];
+const SHIM = []; { const r = mulberry32(55); for (let i = 0; i < 70; i++) { const x = 10 + r() * 200, y = shore1(x) + 4 + r() * (shore2(x) - shore1(x) - 8); SHIM.push({ x, y, l: 2 + (r() * 4 | 0), p: r() * 6.28, s: .8 + r() * 1.4 }); } }
+const CREEKSH = []; { const r = mulberry32(66); for (let i = 0; i < 26; i++) { const x = -10 + r() * 260; CREEKSH.push({ x, y: creek1(x) + 3 + r() * 20, l: 2 + (r() * 4 | 0), p: r() * 60 }); } }
+const TUFTS = []; { const r = mulberry32(77); for (let i = 0; i < 110; i++) { const x = 12 + r() * 196, y = 392 + r() * 200; if (Math.abs(x - pathX(y)) < 10 || y > creek1(x) - 4) continue; TUFTS.push({ x: x | 0, y: y | 0, p: r() * 6.28 }); } }
+const FLIES = []; { const r = mulberry32(88); for (let i = 0; i < 36; i++) FLIES.push({ x: 10 + r() * 220, y: 190 + r() * 400, p: r() * 6.28, s: .5 + r() }); }
+const TWINKLE = []; { const r = mulberry32(99); for (let i = 0; i < 26; i++) { const x = -180 + r() * 600, y = 14 + r() * 70; if (inPlayfield(x, y)) TWINKLE.push({ x: x | 0, y: y | 0, p: r() * 6.28 }); } }
+let birds = [], birdT = 3;
+function updateBirds(dt) {
+  birdT -= dt;
+  if (birdT <= 0 && !birds.length && todShown !== 3) { birdT = 8 + Math.random() * 10; const dir = Math.random() < .5 ? 1 : -1, y = 18 + Math.random() * 50, n = 3 + (Math.random() * 3 | 0); for (let i = 0; i < n; i++) birds.push({ x: (dir > 0 ? -10 : 250) - dir * i * 9, y: y + (i % 2) * 5 + i * 2, v: dir * (24 + Math.random() * 4), p: Math.random() * 6 }); }
+  for (const b of birds) { b.x += b.v * dt; b.p += dt * 9; }
+  birds = birds.filter(b => b.x > -40 && b.x < 290);
+}
+
+/* Timberline life: a flock of birds, lake shimmer and sun glitter, the waterfall, a drifting canoe, fireflies */
+function forestSky(g, t, ox, oy, Pp) {
+  g.fillStyle = css(Pp.bird);
+  for (const b of birds) { const X = Math.round(b.x - ox), Y = Math.round(b.y - oy), up = Math.sin(b.p) > 0; if (up) { g.fillRect(X - 2, Y - 1, 1, 1); g.fillRect(X + 2, Y - 1, 1, 1); g.fillRect(X - 1, Y, 1, 1); g.fillRect(X + 1, Y, 1, 1); g.fillRect(X, Y + 1, 1, 1); } else { g.fillRect(X - 2, Y + 1, 1, 1); g.fillRect(X + 2, Y + 1, 1, 1); g.fillRect(X - 1, Y, 3, 1); } }
+}
+function forestBack(g, t, ox, oy, Pp) {
+  g.fillStyle = css(Pp.shimmer);
+  for (const s of SHIM) if (Math.sin(t * s.s + s.p) > .55) g.fillRect(Math.round(s.x - ox), Math.round(s.y - oy), s.l, 1);
+  if (todShown === 2 || todShown === 0) { const sxp = Pp.sun[0]; for (let y = 262; y < 368; y += 3) { const w = 2 + ((Math.sin(t * 3 + y) + 1) * 3 | 0); if ((y + (t * 8 | 0)) % 6 < 3) g.fillRect(Math.round(sxp - w / 2 - ox + Math.sin(y + t) * 2), y - oy, w, 1); } }
+  for (let y = 170; y < 252; y++) { const ph = (y - t * 70) | 0; for (let x = 18; x < 32; x++) if (((ph + x * 5) % 11 + 11) % 11 === 0) g.fillRect(x - ox, y - oy, 1, 2); }
+  { const cxp = 150 + Math.sin(t * .12) * 26, cyp = 330 + Math.round(Math.sin(t * 1.4)), X = Math.round(cxp - ox), Y = cyp - oy; g.fillStyle = css(Pp.ink); g.fillRect(X - 7, Y, 15, 1); g.fillStyle = css(Pp.wood[2]); g.fillRect(X - 6, Y - 1, 13, 1); g.fillStyle = css(mix(Pp.wood[1], [200, 60, 40], .6)); g.fillRect(X - 7, Y - 2, 15, 1); g.fillRect(X - 8, Y - 3, 2, 1); g.fillRect(X + 7, Y - 3, 2, 1); g.fillStyle = css(Pp.lake[2]); g.fillRect(X - 6, Y + 1, 13, 1); g.fillStyle = css(Pp.ink); g.fillRect(X - 1, Y - 5, 2, 3); g.fillStyle = css(Pp.flowers[1]); g.fillRect(X - 1, Y - 6, 2, 1); }
+}
+function forestFront(g, t, ox, oy, Pp) {
+  if (todShown === 3) { for (const f of FLIES) { const v = Math.sin(t * 1.3 * f.s + f.p); if (v < .2) continue; const X = Math.round(f.x + Math.sin(t * .4 * f.s + f.p) * 10 - ox), Y = Math.round(f.y + Math.cos(t * .3 * f.s + f.p) * 8 - oy); g.fillStyle = css(Pp.firefly); g.fillRect(X, Y, 1, 1); if (v > .8) { g.globalAlpha = .35; g.fillRect(X - 1, Y, 3, 1); g.fillRect(X, Y - 1, 1, 3); g.globalAlpha = 1; } } }
+}
+/* Red Rock life: a hawk on the thermals, shooting stars, pothole glints, smoke from the cliff house, tumbleweed */
+let tumble = null, tumbleT = 5;
+function updateCanyon(dt) {
+  tumbleT -= dt;
+  if (!tumble && tumbleT <= 0 && todShown !== 3) { const dir = Math.random() < .5 ? 1 : -1; tumble = { x: dir > 0 ? -12 : 252, y: 440 + Math.random() * 120, v: dir * (26 + Math.random() * 18), a: 0, hop: Math.random() * 3 }; }
+  if (tumble) { tumble.x += tumble.v * dt; tumble.a += tumble.v * dt / 4; tumble.hop += dt * 4.5; if (tumble.x < -20 || tumble.x > 262) { tumble = null; tumbleT = 9 + Math.random() * 12; } }
+}
+function canyonSky(g, t, ox, oy, Pp) {
+  if (todShown !== 3) {
+    const a = t * .32, X = Math.round(120 + Math.cos(a) * 64 - ox), Y = Math.round(54 + Math.sin(a) * 16 - oy), flap = Math.sin(t * 2.2) > .86;
+    g.fillStyle = css(Pp.bird);
+    g.fillRect(X - 1, Y, 3, 1); g.fillRect(X, Y + 1, 1, 2);
+    if (flap) { g.fillRect(X - 4, Y - 1, 3, 1); g.fillRect(X + 2, Y - 1, 3, 1); g.fillRect(X - 5, Y - 2, 1, 1); g.fillRect(X + 5, Y - 2, 1, 1); }
+    else { g.fillRect(X - 5, Y, 4, 1); g.fillRect(X + 2, Y, 4, 1); g.fillRect(X - 6, Y + 1, 1, 1); g.fillRect(X + 6, Y + 1, 1, 1); }
+  } else {
+    const c = t % 11;
+    if (c < .7) { const k = c / .7, X = Math.round(40 + k * 130 - ox), Y = Math.round(8 + k * 44 - oy); g.fillStyle = css(Pp.snowL); for (let i = 0; i < 9; i++) { g.globalAlpha = 1 - i / 9; g.fillRect(X - i * 3, Y - i, 2, 1); } g.globalAlpha = 1; }
+  }
+}
+function canyonBack(g, t, ox, oy, Pp) {
+  g.fillStyle = css(Pp.shimmer);
+  for (const [px, py, rx] of POTHOLES) for (let i = 0; i < 3; i++) if (Math.sin(t * 2.1 + i * 2.3 + px) > .45) g.fillRect(Math.round(px - rx * .5 + i * rx * .4 - ox), Math.round(py - oy + (i % 2) - 1), 2, 1);
+  // smoke curling up from the cliff house
+  g.fillStyle = css(Pp.cloud);
+  for (let i = 0; i < 8; i++) { const k = (t * .3 + i / 8) % 1, X = Math.round(10 + Math.sin(k * 6 + t * .7) * 2 + k * 9 - ox), Y = Math.round(234 - k * 38 - oy); g.globalAlpha = .75 * (1 - k); g.fillRect(X, Y, k > .45 ? 2 : 1, 1); }
+  g.globalAlpha = 1;
+  if (tumble) {
+    const cx = Math.round(tumble.x - ox), gy = Math.round(tumble.y - oy), Y = Math.round(tumble.y - Math.abs(Math.sin(tumble.hop)) * 5 - oy);
+    g.fillStyle = css(Pp.sand[0]); g.fillRect(cx - 3, gy + 4, 7, 1);
+    g.fillStyle = css(Pp.washS);
+    for (let k = 0; k < 18; k++) { const an = k / 18 * 6.283; g.fillRect(Math.round(cx + Math.cos(an) * 4), Math.round(Y + Math.sin(an) * 4), 1, 1); }
+    g.fillStyle = css(Pp.wash);
+    for (let k = 0; k < 4; k++) { const an = tumble.a + k * .785; for (let r = -3; r <= 3; r++) g.fillRect(Math.round(cx + Math.cos(an) * r), Math.round(Y + Math.sin(an) * r), 1, 1); }
+  }
+}
+
+/* ---------------- render ---------------- */
+const FLIPC = document.createElement('canvas'); FLIPC.width = FLIPC.height = 48; const fg = FLIPC.getContext('2d');
+function drawFlipper(f, ox, oy) {
+  const Pp = P(), img = fg.createImageData(48, 48), d = img.data, ca = Math.cos(f.a), sa = Math.sin(f.a);
+  const put = (x, y, c) => { const i = (y * 48 + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255; };
+  const upx = f.side ? sa : -sa, upy = f.side ? -ca : ca; // side normal facing up the table
+  for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) {
+    const px = x - 24 + .5, py = y - 24 + .5;
+    let t = (px * ca + py * sa) / f.len; t = clamp(t, 0, 1);
+    const qx = ca * f.len * t, qy = sa * f.len * t, ex = px - qx, ey = py - qy, dd = Math.hypot(ex, ey), r = f.r1 + (f.r2 - f.r1) * t + .4;
+    if (dd > r) continue;
+    const m = dd / r, side = ex * upx + ey * upy;
+    let c = Pp.flip;
+    if (side < -r * .25) c = Pp.flipL;
+    if (m > .62) c = side < 0 ? Pp.rubberL : Pp.rubber;
+    if (m > .86) c = Pp.ink;
+    if (Math.hypot(px, py) < 1.6) c = Pp.wood[0];
+    put(x, y, c);
+  }
+  fg.putImageData(img, 0, 0);
+  g.drawImage(FLIPC, Math.round(f.px - ox) - 24, Math.round(f.py - oy) - 24);
+}
+function px(x, y, c) { g.fillRect(x, y, 1, 1); }
+function lineDots(ax, ay, bx, by, w) { const n = Math.ceil(Math.hypot(bx - ax, by - ay)); for (let i = 0; i <= n; i++) { const t = i / n; g.fillRect(Math.round(ax + (bx - ax) * t) - (w >> 1), Math.round(ay + (by - ay) * t) - (w >> 1), w, w); } }
+
+function render(frameDt) {
+  const Pp = P(), S = sceneFor(todShown).spr;
+  let sx = 0, sy = 0;
+  if (shakeA > 0) { sx = Math.round((Math.random() * 2 - 1) * shakeA); sy = Math.round((Math.random() * 2 - 1) * shakeA); }
+  const ox = Math.round(cam.x) + sx, oy = Math.round(cam.y) + sy, t = G.time;
+  g = wg; wg.imageSmoothingEnabled = false;
+  g.fillStyle = css(Pp.dark); g.fillRect(0, 0, viewW, viewH);
+  // landscape (with dither dissolve between times of day)
+  if (trans && sceneCache[TI][trans.from]) {
+    g.drawImage(sceneCache[TI][trans.from].land, SX0 - ox, SY0 - oy);
+    if (tmp.width !== wc.width || tmp.height !== wc.height) { tmp.width = wc.width; tmp.height = wc.height; }
+    tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, viewW, viewH);
+    tg.drawImage(sceneCache[TI][trans.to].land, SX0 - ox, SY0 - oy);
+    tg.globalCompositeOperation = 'destination-in';
+    const pat = tg.createPattern(dissolve[Math.min(16, Math.floor(trans.t * 17))], 'repeat');
+    tg.save(); tg.translate(-(((ox % 4) + 4) % 4), -(((oy % 4) + 4) % 4)); tg.fillStyle = pat; tg.fillRect(0, 0, viewW + 4, viewH + 4); tg.restore();
+    tg.globalCompositeOperation = 'source-over';
+    g.drawImage(tmp, 0, 0);
+  } else g.drawImage(sceneFor(todShown).land, SX0 - ox, SY0 - oy);
+
+  // sky life clipped to the playfield
+  g.save(); g.beginPath(); PF.forEach(([x, y], i) => i ? g.lineTo(x - ox, y - oy) : g.moveTo(x - ox, y - oy)); g.closePath(); g.clip();
+  for (const c of CLOUDS) { const spr = S.clouds[c.k], span = 720; let x = ((c.x + t * c.s) % span + span) % span - 240; g.drawImage(spr, Math.round(x - ox), Math.round(c.y - oy)); }
+  T().sky(g, t, ox, oy, Pp);
+  if (todShown === 3) { g.fillStyle = css(Pp.snowL); for (const s of TWINKLE) { const v = Math.sin(t * 2.3 + s.p); if (v > .3) { g.fillRect(s.x - ox, s.y - oy, 1, 1); if (v > .85) { g.fillRect(s.x - ox - 1, s.y - oy, 3, 1); g.fillRect(s.x - ox, s.y - oy - 1, 1, 3); } } } }
+  g.restore();
+  // theme life on the land (lake, smoke, tumbleweed...)
+  T().back(g, t, ox, oy, Pp);
+  // shared: river flow and swaying grass
+  g.fillStyle = css(Pp.shimmer);
+  for (const s of CREEKSH) { const x = ((s.x + t * 14 + s.p) % 270) - 15; g.fillRect(Math.round(x - ox), Math.round(s.y - oy), s.l, 1); }
+  g.fillStyle = css(Pp.grass[3]);
+  for (const u of TUFTS) { const sw = Math.round(Math.sin(t * 1.6 + u.p + u.x * .05) * 1.2); const X = u.x - ox, Y = u.y - oy; if (Y < -4 || Y > viewH + 4) continue; g.fillRect(X, Y, 1, 1); g.fillRect(X + (sw > 0 ? 1 : 0), Y - 1, 1, 1); g.fillRect(X + sw, Y - 2, 1, 1); g.fillRect(X - 2, Y, 1, 1); g.fillRect(X - 2 + (sw > 0 ? 1 : 0), Y - 1, 1, 1); }
+
+  // static table structure
+  g.drawImage(sceneFor(trans && trans.t < .5 ? trans.from : todShown).rails, SX0 - ox, SY0 - oy);
+
+  T().front(g, t, ox, oy, Pp);
+
+
+  // top lane stars
+  for (let i = 0; i < 3; i++) {
+    const lit = G.lanes[i] || (i === G.skill && G.mode === 'plunger' && (t * 4 | 0) % 2) || (i === G.skill && G.skillT > 0 && (t * 8 | 0) % 2);
+    g.drawImage(lit ? S.starLit : S.star, LANE_X[i] - 4 - ox, LANE_Y - 5 - oy);
+  }
+  // FOX drop targets
+  for (const dd of DROPS) {
+    const up = dd.s.on, X = dd.cx - ox, Y = dd.cy - oy;
+    if (up || dd.fall > 0) { g.fillStyle = css(Pp.wood[0]); lineDots(dd.s.ax - ox, dd.s.ay - oy, dd.s.bx - ox, dd.s.by - oy, 3); g.fillStyle = css(up ? Pp.wood[2] : Pp.wood[1]); lineDots(dd.s.ax - ox + 1, dd.s.ay - oy, dd.s.bx - ox + 1, dd.s.by - oy, 1); }
+    else { g.fillStyle = css(Pp.ink); lineDots(dd.s.ax - ox, dd.s.ay - oy, dd.s.bx - ox, dd.s.by - oy, 1); }
+    const lit = !up || (G.foxReset > 0 && (t * 8 | 0) % 2);
+    drawText(g, T().drop[dd.s.id], X - FOXN[0] * 9 - 4, Y - FOXN[1] * 9 - 5, lit ? css(Pp.lamp) : css(Pp.lampOff), css(Pp.ink));
+  }
+  // OWL standups
+  for (let i = 0; i < 3; i++) {
+    const st = STANDS[i], lit = G.owl[i] && !(G.owlBlink > 0 && (t * 8 | 0) % 2);
+    g.fillStyle = css(Pp.ink); g.fillRect(STX - 1 - ox, st.y - 7 - oy, 4, 15);
+    g.fillStyle = css(st.flash > 0 ? Pp.flipL : lit ? Pp.lamp : Pp.wood[2]); g.fillRect(STX - ox, st.y - 6 - oy, 2, 13);
+    drawText(g, T().stand[i], STX + 5 - ox, st.y - 5 - oy, lit ? css(Pp.lamp) : css(Pp.lampOff), css(Pp.ink));
+  }
+  // sling rubber (vines)
+  for (let i = 0; i < 2; i++) {
+    const s = SLING[i], fl = slingFlash[i] > 0, wob = fl ? Math.sin(t * 90) * 1.2 : 0;
+    const nx = i ? 1 : -1, mx = (s.C[0] + s.A[0]) / 2 + nx * -wob, my = (s.C[1] + s.A[1]) / 2 - wob;
+    g.fillStyle = css(Pp.ink); lineDots(s.A[0] - ox, s.A[1] - oy, mx - ox, my - oy, 3); lineDots(mx - ox, my - oy, s.C[0] - ox, s.C[1] - oy, 3);
+    g.fillStyle = css(fl ? Pp.lamp : Pp.rubberL); lineDots(s.A[0] - ox, s.A[1] - oy, mx - ox, my - oy, 1); lineDots(mx - ox, my - oy, s.C[0] - ox, s.C[1] - oy, 1);
+  }
+  // cave saucer
+  { const X = CAVE.x - ox, Y = CAVE.y - oy; g.fillStyle = css(Pp.ink); g.fillRect(X - 5, Y - 3, 11, 7); g.fillRect(X - 4, Y - 4, 9, 9); g.fillStyle = css(Pp.rock[0]); g.fillRect(X - 3, Y - 2, 7, 5);
+    if (G.caveLit) { const on = (t * 5 | 0) % 2; g.fillStyle = css(on ? Pp.lamp : Pp.flipL); for (let a = 0; a < 12; a++) { const an = a / 12 * 6.283 + t * 2; g.fillRect(Math.round(X + Math.cos(an) * 9), Math.round(Y + Math.sin(an) * 7), 1, 1); } drawText(g, 'JACKPOT', X + 8, Y - 18, css(on ? Pp.lamp : Pp.flipL), css(Pp.ink)); } }
+  // bumpers
+  for (const b of BUMPERS) {
+    const lit = b.flash > 0, X = b.x - ox, Y = b.y - oy;
+    g.drawImage(lit ? S.bumpLit : S.bump, X - 12, Y - 12 - (lit ? 1 : 0));
+    if (b.ring > 0) { g.fillStyle = css(Pp.lamp); const rr = 12 + (1 - b.ring) * 8; for (let a = 0; a < 20; a++) { const an = a / 20 * 6.283; if ((a + (b.ring * 10 | 0)) % 2) g.fillRect(Math.round(X + Math.cos(an) * rr), Math.round(Y + Math.sin(an) * rr), 1, 1); } }
+  }
+  // plunger
+  { const top = 588 + (G.mode === 'plunger' ? G.charge * 14 : 0) - G.plVis * .4, X = LANE_IN + 4 - ox, Y = Math.round(top) - oy;
+    g.fillStyle = css(Pp.steel[0]); for (let y = Y + 4; y < 616 - oy; y += 2) g.fillRect(X + 3 + ((y >> 1) % 2 ? 0 : 4), y, 6, 1);
+    g.fillStyle = css(Pp.steel[1]); g.fillRect(X + 5, Y + 3, 2, 616 - oy - Y - 3);
+    g.fillStyle = css(Pp.ink); g.fillRect(X, Y - 1, 12, 5); g.fillStyle = css(Pp.wood[2]); g.fillRect(X + 1, Y, 10, 3); g.fillStyle = css(Pp.flipL); g.fillRect(X + 1, Y, 10, 1); }
+  // campfire (ball save)
+  { const X = 110 - ox, Y = 588 - oy;
+    if (G.saveT > 0 || (G.mode === 'plunger' && !G.saveUsed)) { const fl = (t * 12 | 0); g.fillStyle = css(Pp.flowers[1]); g.fillRect(X - 2, Y - 1, 5, 2); g.fillRect(X - 1, Y - 3 - (fl % 2), 3, 2); g.fillStyle = css(Pp.lamp); g.fillRect(X - 1, Y - 2, 3, 2); g.fillStyle = css(Pp.flipL); g.fillRect(X, Y - 5 - (fl % 3 === 0 ? 1 : 0), 1, 2); if (G.saveT > 0 && G.saveT < 2 && (t * 8 | 0) % 2) { g.fillStyle = css(Pp.ink); g.fillRect(X - 2, Y - 6, 5, 6); } }
+    else { g.fillStyle = css(Pp.rock[1]); if ((t * 2 | 0) % 3 === 0) g.fillRect(X, Y - 3 - ((t * 6 | 0) % 4), 1, 1); } }
+  // name carved into the left apron
+  drawText(g, 'TRAILHEAD', -22 - ox, 586 - oy, css(Pp.wood[2]), css(Pp.wood[0]), 1, 'center');
+  drawText(g, T().name.toUpperCase(), -22 - ox, 598 - oy, css(Pp.lamp), css(Pp.wood[0]), 1, 'center');
+  // flippers
+  for (const f of FLIP) drawFlipper(f, ox, oy);
+  // ball
+  if (G.mode !== 'title' && G.mode !== 'drain' && !(G.mode === 'over')) {
+    const sp = Math.hypot(ball.vx, ball.vy);
+    if (sp > 750 && ball.trail.length >= 6) { g.globalAlpha = .25; g.drawImage(S.ball, Math.round(ball.trail[0] - ox) - 5, Math.round(ball.trail[1] - oy) - 5); g.globalAlpha = .45; g.drawImage(S.ball, Math.round(ball.trail[2] - ox) - 5, Math.round(ball.trail[3] - oy) - 5); g.globalAlpha = 1; }
+    if (!G.held) g.drawImage(S.shadow, Math.round(ball.x - ox) - 3, Math.round(ball.y - oy) - 2);
+    if (G.held) { g.globalAlpha = .6; }
+    g.drawImage(S.ball, Math.round(ball.x - ox) - 5, Math.round(ball.y - oy) - 5);
+    g.globalAlpha = 1;
+  }
+  // particles and score pops
+  for (const p of parts) { g.fillStyle = css(p.c); g.fillRect(Math.round(p.x - ox), Math.round(p.y - oy), 1, 1); }
+  for (const f of floats) if (f.t > .2 || (G.time * 20 | 0) % 2) drawText(g, f.s, f.x - ox, f.y - oy - 4, css(Pp.flipL), css(Pp.ink), 1, 'center');
+  if (flashT > 0 && !reduceMotion) { g.globalAlpha = Math.min(.5, flashT * 1.6); g.fillStyle = css(Pp.flipL); g.fillRect(0, 0, viewW, viewH); g.globalAlpha = 1; }
+  // world to screen: whole-pixel upscale first, then a smooth fit, so pixels stay even at any zoom
+  const k = Math.max(1, Math.ceil(zoom - 0.001));
+  if (k === zoom) { cg.imageSmoothingEnabled = false; cg.drawImage(wc, 0, 0, viewW, viewH, 0, 0, viewW * k, viewH * k); }
+  else {
+    ug.imageSmoothingEnabled = false; ug.drawImage(wc, 0, 0, viewW, viewH, 0, 0, viewW * k, viewH * k);
+    cg.imageSmoothingEnabled = true; cg.imageSmoothingQuality = 'high'; cg.drawImage(upc, 0, 0, viewW * k, viewH * k, 0, 0, viewW * zoom, viewH * zoom);
+  }
+  // score and lamps at a fixed pixel size on top
+  g = cg; cg.setTransform(scale, 0, 0, scale, 0, 0); cg.imageSmoothingEnabled = false;
+  drawHud(Pp);
+  cg.setTransform(1, 0, 0, 1, 0, 0); g = wg;
+}
+
+function drawHud(Pp) {
+  if (G.mode === 'title') return;
+  const top = safeTop + 3, ink = css(Pp.ink), side = (vw - 248) / 2, wide = side >= 70, L0 = safeL + 4, R0 = vw - safeR;
+  // sideways with room to spare: the score and lamps sit in the landscape beside the table, clear of the top lanes
+  if (wide) { g.globalAlpha = .55; g.fillStyle = ink; g.fillRect(L0 - 2, top - 3, Math.min(side - L0 - 4, 96), 24); g.fillRect(R0 - Math.min(side - safeR - 4, 96) - 2, top - 3, Math.min(side - safeR - 4, 96), 24); g.globalAlpha = 1; }
+  else { g.globalAlpha = .55; g.fillStyle = ink; g.fillRect(0, 0, vw, top + 20); g.globalAlpha = 1; }
+  drawText(g, G.score.toLocaleString('en-US'), L0, top, css(Pp.flipL), ink);
+  drawText(g, 'BEST ' + Math.max(G.best, G.score).toLocaleString('en-US'), L0, top + 10, css(Pp.lampOff[0] > 70 ? Pp.lampOff : mix(Pp.lampOff, [255, 255, 255], .4)), ink);
+  // balls left
+  const left = Math.max(0, G.balls - G.ballNo + (G.mode === 'drain' ? 0 : 1));
+  const S = sceneFor(todShown).spr;
+  for (let i = 0; i < G.balls; i++) { const X = R0 - 34 - i * 10; if (i < left) g.drawImage(S.ball, X, top); else { g.fillStyle = css(Pp.lampOff); g.fillRect(X + 4, top + 4, 3, 3); } }
+  if (G.mult > 1) drawText(g, 'x' + G.mult, R0 - 34 - G.balls * 10, top, css(Pp.lamp), ink, 1, 'right');
+  drawText(g, T().pal[G.tod].name, R0 - 24, top + 10, css(Pp.lamp), ink, 1, 'right');
+  // pause icon
+  g.fillStyle = ink; g.fillRect(R0 - 16, top - 1, 11, 11); g.fillStyle = css(Pp.flipL); g.fillRect(R0 - 13, top + 1, 2, 7); g.fillRect(R0 - 9, top + 1, 2, 7);
+  if (G.mode === 'plunger' && G.autoT <= 0) {
+    // sideways: the meter sits in the landscape beside the plunger
+    const cxm = wide ? Math.round((244 - cam.x) * zoom / scale) : vw / 2;
+    const w = Math.min(72, vw - 40), X = Math.round(cxm - w / 2), Y = vh - 18 - Math.ceil(12 * dpr / scale);
+    if (wide) { g.globalAlpha = .55; g.fillStyle = ink; g.fillRect(X - 6, Y - 16, w + 12, 26); g.globalAlpha = 1; }
+    if (G.charge === 0) drawText(g, 'HOLD TO LAUNCH', cxm, Y - 12, css(Pp.flipL), ink, 1, 'center');
+    else drawText(g, G.charge >= ZONE[0] && G.charge <= ZONE[1] ? 'STAR LANES' : G.charge > ZONE[1] ? 'AROUND THE TOP' : 'TOO SOFT', cxm, Y - 12, css(G.charge >= ZONE[0] && G.charge <= ZONE[1] ? Pp.lamp : Pp.flipL), ink, 1, 'center');
+    g.fillStyle = ink; g.fillRect(X - 2, Y - 2, w + 4, 8);
+    g.fillStyle = css(Pp.lampOff); g.fillRect(X, Y, w, 4);
+    g.fillStyle = css(Pp.rubber); g.fillRect(X + Math.round(w * ZONE[0]), Y, Math.round(w * (ZONE[1] - ZONE[0])), 4);
+    g.fillStyle = css(G.charge >= ZONE[0] && G.charge <= ZONE[1] ? Pp.lamp : Pp.flipL); g.fillRect(X, Y + 1, Math.round(w * G.charge), 2);
+  }
+  if (innerHeight > innerWidth && innerWidth < 600 && (G.time * 2 | 0) % 2) drawText(g, 'TURN YOUR PHONE SIDEWAYS', vw / 2, top + 22, css(Pp.lamp), ink, 1, 'center');
+  if (banners.length) { const b = banners[0], s = textImg(b.text, '#fff', '#000').width * 2 <= vw - 6 ? 2 : 1, blink = b.t > b.d - .4 ? (G.time * 16 | 0) % 2 : 1; if (blink) drawText(g, b.text, vw / 2, top + 30, css(Pp[b.col] || Pp.lamp), ink, s, 'center'); }
+}
+
+/* ---------------- overlays ---------------- */
+function show(id) { for (const k of ['title', 'pause', 'over']) $('#' + k).hidden = k !== id; }
+function togglePause() {
+  G.paused = !G.paused; ptrs.clear(); keys.L = keys.R = keys.P = false;
+  if (rollG) rollG.gain.setTargetAtTime(0, AC.currentTime, .02);
+  show(G.paused ? 'pause' : null); if (G.paused) $('#resumeBtn').focus();
+  if (G.paused && buzzOn && (buzzSent || buzzBlocked)) buzzNote('Buzzes since last pause: ' + buzzSent + ' went through, ' + buzzBlocked + ' blocked by the browser.');
+  if (G.paused) buzzSent = buzzBlocked = 0;
+}
+function updateSoundBtn() { $('#soundBtn').textContent = muted ? 'Sound off' : 'Sound on'; }
+$('#playBtn').addEventListener('click', () => { audioOn(); startGame(); });
+$('#againBtn').addEventListener('click', () => { audioOn(); startGame(); });
+$('#resumeBtn').addEventListener('click', () => togglePause());
+$('#soundBtn').addEventListener('click', () => { muted = !muted; if (rollG && muted) rollG.gain.setTargetAtTime(0, AC.currentTime, .02); lsSet('trailhead-muted', muted ? '1' : '0'); updateSoundBtn(); });
+function toTitle() { G.paused = false; G.mode = 'title'; refreshTitle(); show('title'); }
+$('#quitBtn').addEventListener('click', toTitle);
+$('#menuBtn').addEventListener('click', toTitle);
+updateSoundBtn();
+function updateBuzzBtn() { $('#buzzBtn').textContent = buzzOn ? 'Vibration on' : 'Vibration off'; }
+$('#buzzBtn').addEventListener('click', () => { buzzOn = !buzzOn; lsSet('trailhead-buzz', buzzOn ? '1' : '0'); updateBuzzBtn(); buzzNote(buzzOn ? testBuzz() : ''); });
+$('#buzzTest').addEventListener('click', () => buzzNote(testBuzz()));
+function buzzNote(msg) { const p = $('#buzzNote'); p.textContent = msg; p.hidden = !msg; }
+function testBuzz() {
+  if (typeof navigator.vibrate !== 'function') return 'This browser has no vibration (iPhone browsers never do).';
+  let ok = false; try { ok = navigator.vibrate([60, 80, 60]); } catch (_) {}
+  if (!ok) return 'The browser blocked vibration on this page. Opening the game straight in Chrome should allow it.';
+  return 'You should feel two buzzes. If not, check that Vibration & haptics is on in your phone settings and Battery Saver is off.';
+}
+updateBuzzBtn();
+// theme picker
+const themesEl = $('#themes');
+THEMES.forEach((th, i) => {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.dataset.i = i;
+  const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = th.swatch;
+  b.append(sw, document.createTextNode(th.name));
+  b.addEventListener('click', () => { audioOn(); setTheme(i); });
+  themesEl.append(b);
+});
+// fullscreen: only from a tap, and some viewers refuse it
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+const fsOK = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+function fsNote(msg) { for (const p of document.querySelectorAll('.fsnote')) { p.textContent = msg; p.hidden = !msg; } }
+function refreshFs() { for (const b of document.querySelectorAll('.fsBtn')) b.textContent = fsEl() ? 'Exit fullscreen' : 'Fullscreen'; }
+async function goFullscreen() {
+  audioOn();
+  try {
+    if (fsEl()) { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+    const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req) throw new Error('none');
+    await req.call(el, { navigationUI: 'hide' });
+    fsNote('');
+    try { await screen.orientation.lock('landscape'); } catch (_) {}
+  } catch (_) {
+    fsNote('This viewer won\u2019t go fullscreen. Turn your phone sideways, or open the page in your browser.');
+  }
+}
+for (const b of document.querySelectorAll('.fsBtn')) b.addEventListener('click', goFullscreen);
+document.addEventListener('fullscreenchange', () => { refreshFs(); resize(); });
+document.addEventListener('webkitfullscreenchange', () => { refreshFs(); resize(); });
+if (!fsOK) fsNote('Fullscreen isn\u2019t allowed in this viewer. Turn your phone sideways to play.');
+function refreshTitle() {
+  const th = T(), dash = w => w.split('').join('-');
+  $('#themeName').textContent = th.name; $('#themeTag').textContent = th.tag;
+  for (const b of themesEl.children) b.setAttribute('aria-pressed', String(+b.dataset.i === TI));
+  $('#helpList').innerHTML = '<li><b>Tap left or right</b> to flip that side.</li>'
+    + '<li><b>Hold anywhere</b> to pull the plunger, let go to launch.</li>'
+    + '<li class="more"><b>Light all three stars</b> to move the day along. Bumpers score more as it gets later.</li>'
+    + '<li class="more"><b>Drop ' + dash(th.drop) + '</b> to light the jackpot in ' + th.caveWord + '.</li>'
+    + '<li class="more"><b>Hit ' + dash(th.stand) + '</b> to raise your multiplier.</li>';
+  $('#bestTitle').textContent = G.best.toLocaleString('en-US');
+}
+refreshTitle(); refreshFs();
+for (const id of ['title', 'pause', 'over']) $('#' + id).addEventListener('pointerdown', e => e.stopPropagation());
+
+/* ---------------- main loop ---------------- */
+let acc = 0, last = performance.now();
+function frame(now) {
+  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!G.paused) { acc += dt; while (acc >= STEP) { update(STEP); acc -= STEP; } }
+  render(dt);
+  warmSlice(G.mode === 'title' || G.mode === 'over' ? 9 : 4);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* test hook for automated play-checks */
+window.__TL = { G, ball, FLIP, DROPS, cam, startGame, launch, update, keys, setTheme, get TI() { return TI; }, get vw() { return vw; }, get vh() { return vh; }, get scale() { return scale; }, get zoom() { return zoom; }, get viewW() { return viewW; }, get viewH() { return viewH; } };
+</script>
